@@ -61,6 +61,7 @@ Short-term work. The long-term plan is in [ROADMAP.md](ROADMAP.md).
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] README header, badges and links, a section on what rust-glass does differently, a menu clip, and the preview rendered again (2026-11-28)
 - [x] Menu drops (2026-11-28): popups grow out of a small round drop the control pinches into, flowing glass is a capsule instead of an oval, a growing drop stays round, a second right click closes the open context menu and opens a new one
 - [x] Liquid motion (2026-11-28): `Liquid` fitted to the iOS 27 menu clip (about 4 px off per frame); every popup flows on it, fills on glass cards lift into their menu, context menus grow from a small drop; slider fill under the middle of the thumb until the ends, track shorter than the thumb's travel as on iOS
 - [x] Motion pass (2026-11-28): thumbs and the tab bar blob shaped by change of speed, the same both ways and squeezed at either end; slider fill that reaches both ends; menus, combo boxes and the color well that grow out of their control's glass and flow back into it; context menus from the pointer; popup and window content kept inside the rounded glass; `Quality::Auto` that ignores the GPU clocking up after idle

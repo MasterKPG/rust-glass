@@ -12,8 +12,10 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `Corner::Exact` gives corner radii and the exponent of the curve directly, and `Corner::blend` turns one kind of corner into another without a jump.
 - `--motion` in the showcase also renders the slider and the tab bar thrown into each end, a menu, the color well and the context menu, frame by frame.
 - The trace written with `RUST_GLASS_TRACE` shows the quality step of each frame.
+- `--preview` in the showcase also renders a menu that grows out of its button and flows back, for the README.
 
 ### Changed
+- The README opens with the brand header, badges for crates.io, docs.rs, the license and the tests, links to the guide, API docs, roadmap and changelog, and a short section on what rust-glass does differently. The preview pictures and clips are rendered again from the current showcase.
 - Thumbs and the tab bar blob change shape with their change of speed instead of their signed acceleration, so the shape is the mirror image whichever way they travel. Speeding up stretches them along their path, and a stop squeezes them narrow and tall as if they ran into a wall, at the left end as at the right. Before, a stop at the left end made them wide and flat.
 - The filled part of a slider is empty with the thumb at the start and reaches the end of the track with the thumb at the end. It used to stop at the center of the thumb, short of both ends. Its start stays round as it grows from nothing.
 - Every popup flows on `Liquid`. The glass of the control pinches into a small round drop, a little smaller than its short side and moved a little towards the menu, as in the iOS 27 footage. The drop swells round and stretches into the menu, and the menu rounds up, bulges and drains back into the control. While it flows the glass is a capsule, with round ends and straight sides, and it takes on its corners as it settles, so a long control such as the color well no longer turns into a wide oval. Before, the shape grew like a rectangle scaled from its corner. It now measures its content in the frame it opens, so it never turns towards a new shape halfway.

@@ -1,12 +1,45 @@
-# rust-glass
+<div align="center">
+  <img src="https://raw.githubusercontent.com/MasterKPG/rust-glass/main/media/header.png" alt="rust-glass" width="100%">
+</div>
 
-A Rust UI framework that draws controls in the style of Apple's Liquid Glass on the GPU. Glass bends, blurs and tints whatever is behind it, including other glass. The API is immediate mode, like egui.
+<h3 align="center">Liquid Glass controls for Rust, drawn on the GPU</h3>
+
+<div align="center">
+
+[![Crates.io][crates-badge]][crates-url]
+[![Docs.rs][docs-badge]][docs-url]
+[![License][license-badge]][license-url]
+[![Tests][tests-badge]][tests-url]
+
+**[Guide][guide] · [API docs][docs-url] · [Roadmap][roadmap] · [Changelog][changelog]**
+
+</div>
+
+[crates-badge]: https://img.shields.io/crates/v/rust-glass.svg
+[crates-url]: https://crates.io/crates/rust-glass
+[docs-badge]: https://img.shields.io/docsrs/rust-glass
+[docs-url]: https://docs.rs/rust-glass
+[license-badge]: https://img.shields.io/crates/l/rust-glass.svg
+[license-url]: #license
+[tests-badge]: https://img.shields.io/github/actions/workflow/status/MasterKPG/rust-glass/release.yml?branch=main&label=tests
+[tests-url]: https://github.com/MasterKPG/rust-glass/actions/workflows/release.yml
+[guide]: https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md
+[roadmap]: https://github.com/MasterKPG/rust-glass/blob/main/ROADMAP.md
+[changelog]: https://github.com/MasterKPG/rust-glass/blob/main/CHANGELOG.md
+
+rust-glass is a UI framework that draws controls in the style of Apple's Liquid Glass. Glass bends, blurs and tints whatever is behind it, including other glass, and every control moves on springs. The API is immediate mode, like egui. It runs on Windows, macOS and Linux through wgpu.
+
+**The project is early. Expect breaking changes between minor versions.**
 
 ![Material lab with a clear lens over ribbons](https://raw.githubusercontent.com/MasterKPG/rust-glass/main/preview/lab-clear.jpg)
 
 The tab bar selection lifts into a clear blob while you drag it:
 
 ![Dragging the tab bar selection](https://raw.githubusercontent.com/MasterKPG/rust-glass/main/preview/tabs.gif)
+
+A button pinches into a drop that swells into its menu, and the menu flows back into it:
+
+![A menu flowing out of its button and back](https://raw.githubusercontent.com/MasterKPG/rust-glass/main/preview/menu.gif)
 
 The slider thumb turns into a lens and stretches with the motion:
 
@@ -18,22 +51,33 @@ The + button splits into drops that pull apart and fuse again:
 
 More pictures are in the [preview folder](https://github.com/MasterKPG/rust-glass/tree/main/preview).
 
-## Features
+## What rust-glass does differently
 
-- Refraction, color dispersion, blur, rim light and a shadow that takes the color of the light passing through
-- Small glass elements measure what is behind them and switch between light and dark
-- Shapes of one element fuse like drops of liquid
-- All motion runs on springs, so it can be interrupted at any time and looks the same at any frame rate
-- Elements morph from one view into another, and content comes into focus as menus, dialogs and pages appear
-- Settings for glass tint, reduced transparency, reduced motion and increased contrast
-- Keyboard focus, and screen reader support through [AccessKit](https://accesskit.dev)
-- Scrolling on one or two axes, and lists of any length that only lay out the visible rows
-- Drag and drop, and lists that reorder by dragging
-- Text fields with undo, redo and input method support
-- Draws only when something changes, and only the part that changed. An idle window uses no CPU
-- Large blurred glass draws its inside at half resolution, and a window lowers the quality of its glass by itself when the GPU cannot keep up
+### Glass that sees what is under it
+Each glass element samples what is already drawn below it, other glass included, bends it along a rounded bevel, splits its colors at the edge and blurs it. A framework that paints everything in one pass cannot do that, egui included, so rust-glass has its own renderer. Shapes of one element fuse like drops of liquid.
+
+### Motion on springs
+Every value moves on a spring, so any animation can be interrupted and looks the same at any frame rate. Thumbs stretch with their speed, menus grow out of their button as a drop and flow back into it, and elements morph from one view into another.
+
+### Adapts like iOS
+Small glass measures what is behind it and turns light or dark. The theme has the iOS 27 transparency setting, from clear to tinted, and settings for reduced transparency, reduced motion and increased contrast.
+
+### Fast on integrated GPUs
+Only the part of the window that changed is drawn, and an idle window uses no CPU. Large blurred glass draws its inside at half resolution, and the glass steps down by itself when the GPU cannot keep up. Every push to the development branch is checked against a frame budget in CI. On Intel UHD Graphics at 1770 by 1170, a page drawn in full takes 3 to 5 ms of GPU time and a still frame about 0.4 ms.
+
+### Everything a real app needs
+Keyboard focus, screen readers through [AccessKit](https://accesskit.dev), text fields with undo and input methods, drag and drop, and lists of any length that only lay out the visible rows.
 
 Widgets: buttons, button groups, split button, slider, stepper, drag value, switch, checkbox, radio button, segmented control, tab bar, text fields, menus, combo box, context menu, color picker, progress bar, gauge, spinner, tooltip, toast, alert, modal, sheet, window, panel, navigation list, settings row, scroll area, drag source, drop zone, reorderable list, collapsing section, table, card, image and link.
+
+## Learn rust-glass
+
+- [Set up a project](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#set-up-a-project) and [the app loop](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#the-app-loop)
+- [Layout](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#layout), [widgets](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#widgets) and [menus, dialogs and windows](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#menus-dialogs-and-windows)
+- [Theme](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#theme) and [materials](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#materials)
+- [Your own widgets](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#custom-painting-and-your-own-widgets) and [animation](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#animation-and-repainting)
+- [Testing without a window](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md#testing-without-a-window)
+- The [API reference](https://docs.rs/rust-glass) on docs.rs
 
 ## Install
 
@@ -78,8 +122,6 @@ fn main() -> Result<(), String> {
 }
 ```
 
-The [guide](https://github.com/MasterKPG/rust-glass/blob/main/crates/rust-glass/GUIDE.md) explains layout, every widget, menus and dialogs, images, theming, materials, your own widgets, animation and testing. The API reference is on [docs.rs](https://docs.rs/rust-glass).
-
 ## Showcase
 
 The showcase has a page for every group of widgets and a lab to edit the glass material live.
@@ -100,11 +142,7 @@ Drop an image on the window to use it as the wallpaper. To render every page to 
 4. Rim light, edge, glow and shadow come from the same distance.
 5. Draws that do not overlap share a pass. A page with 28 glass elements needs 3 passes.
 
-egui was the first choice as a base, but it paints everything in one pass, so a widget cannot see the widgets below it. That is why rust-glass is its own framework. A renderer that draws egui apps with glass widgets is planned, see the [roadmap](https://github.com/MasterKPG/rust-glass/blob/main/ROADMAP.md#egui-integration).
-
-## Performance
-
-On an Intel UHD integrated GPU (i5-1345U, Vulkan) at 1770 by 1170 pixels, a frame takes 0.2 to 0.4 ms of UI code and 3 to 6 ms on the GPU, depending on the page. The first frame shows about 0.3 seconds after start.
+A renderer that draws egui apps with glass widgets is planned, see the [roadmap](https://github.com/MasterKPG/rust-glass/blob/main/ROADMAP.md#egui-integration).
 
 ## Platforms
 
@@ -112,7 +150,7 @@ On an Intel UHD integrated GPU (i5-1345U, Vulkan) at 1770 by 1170 pixels, a fram
 - macOS (Metal) and Linux (Vulkan): every push runs the tests and renders every page in CI. The renders match Windows except for the text, which uses each platform's own font.
 - Screen readers: tested with Windows UI Automation. VoiceOver and Orca have not been tried yet.
 
-The project is early. Plans are in [ROADMAP.md](https://github.com/MasterKPG/rust-glass/blob/main/ROADMAP.md). Contributions are not open.
+Contributions are not open.
 
 ## License
 

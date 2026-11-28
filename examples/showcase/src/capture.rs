@@ -431,6 +431,23 @@ pub fn preview(dir: &str) -> Result<(), String> {
         }
         events
     })?;
+
+    // The Options button turns into its menu and flows back into it.
+    rig.open(Page::Menus, PETALS);
+    let options = rig.rect("options menu");
+    // An empty part of the card, right of the menu.
+    let away = vec2(options.max.x + 300.0, options.center().y);
+    crop(&rig, "menu", Rect::from_min_size(options.min - vec2(28.0, 28.0), vec2(300.0, 296.0)));
+    clip(&mut rig, "menu", 150, &mut |i| match i {
+        0 => vec![Event::PointerMoved(options.center())],
+        10 => vec![Event::PointerDown],
+        14 => vec![Event::PointerUp],
+        // The finger lifts off the glass.
+        15 => vec![Event::PointerMoved(vec2(-50.0, -50.0))],
+        84 => vec![Event::PointerMoved(away), Event::PointerDown],
+        86 => vec![Event::PointerUp],
+        _ => vec![],
+    })?;
     std::fs::write(format!("{dir}/crops.txt"), crops).map_err(|e| e.to_string())
 }
 
