@@ -3,6 +3,7 @@
 mod buttons;
 mod controls;
 mod feedback;
+pub mod inbox;
 mod lab;
 mod lists;
 mod menus;
@@ -22,6 +23,7 @@ use crate::Showcase;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Player,
+    Inbox,
     Buttons,
     Controls,
     Selection,
@@ -35,8 +37,9 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 11] = [
+    pub const ALL: [Page; 12] = [
         Page::Player,
+        Page::Inbox,
         Page::Buttons,
         Page::Controls,
         Page::Selection,
@@ -50,8 +53,9 @@ impl Page {
     ];
 
     /// Icon and title of every page, for the sidebar.
-    pub const NAVIGATION: [(Icon, &'static str); 11] = [
+    pub const NAVIGATION: [(Icon, &'static str); 12] = [
         (Icon::Music, "Player"),
+        (Icon::Mail, "Inbox"),
         (Icon::Drop, "Buttons"),
         (Icon::Sliders, "Sliders & Switches"),
         (Icon::Layers, "Segments & Tabs"),
@@ -91,6 +95,7 @@ pub struct State {
     appear: Spring,
     pub marks: Marks,
     player: player::State,
+    pub inbox: inbox::State,
     buttons: buttons::State,
     controls: controls::State,
     selection: selection::State,
@@ -110,6 +115,7 @@ impl Default for State {
             appear: Spring::new(1.0),
             marks: Marks::default(),
             player: Default::default(),
+            inbox: Default::default(),
             buttons: Default::default(),
             controls: Default::default(),
             selection: Default::default(),
@@ -129,6 +135,7 @@ pub fn show(app: &mut Showcase, ctx: &mut Context, info: &FrameInfo, area: Rect)
     let state = &mut app.pages;
     match app.page {
         Page::Player => player::show(&mut state.player, &mut state.marks, &app.covers, ctx, area),
+        Page::Inbox => inbox::show(&mut state.inbox, &mut state.marks, ctx, area, app.phone),
         Page::Lab => lab::show(&mut state.lab, ctx, info, area),
         page => scrolling_page(state, ctx, area, page),
     }
@@ -166,7 +173,7 @@ fn scrolling_page(state: &mut State, ctx: &mut Context, area: Rect, page: Page) 
                 Page::Windows => windows::show(&mut state.windows, marks, ui),
                 Page::Lists => lists::show(&mut state.lists, marks, ui),
                 Page::Settings => settings::show(&mut state.settings, ui),
-                Page::Player | Page::Lab => {}
+                Page::Player | Page::Inbox | Page::Lab => {}
             }
         });
     });

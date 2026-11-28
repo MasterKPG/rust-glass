@@ -391,6 +391,37 @@ A `Response` tells what happened: `clicked()`, `changed()`, `hovered()`, and fie
 
 `Icon::ALL` lists the built in icons. They are vectors and stay sharp at any size.
 
+## Bars
+
+`NavigationBar` sits at the top of a screen with a round back button, buttons at the trailing edge and a title. Put a `LargeTitle` first in the scroll area below it and pass its rectangle on: the bar shows its own title once the large title has scrolled under the bar buttons, and a frosted scroll edge in the color of your content covers what scrolls beneath it. `Toolbar` puts round buttons, capsules and a search field along the bottom, each its own piece of glass. Both are measured on iOS 27 Mail. Draw them after the content.
+
+```rust
+use rust_glass::prelude::*;
+
+const TRAILING: [BarItem<'static>; 2] = [BarItem::Text("Select"), BarItem::Icon(Icon::Ellipsis)];
+const TOOLS: [BarItem<'static>; 3] =
+    [BarItem::Icon(Icon::Filter), BarItem::Search("Search"), BarItem::Icon(Icon::Compose)];
+
+fn inbox(ctx: &mut Context, screen: Rect) {
+    let mut title = Rect::NOTHING;
+    region(ctx, "inbox", screen, |ui| {
+        // Content starts below the bar buttons and ends above the toolbar.
+        ScrollArea::new().insets(16.0 + 44.0, 28.0 + 48.0 + 16.0).show(ui, |ui| {
+            title = ui.add(LargeTitle::new("Inbox").subtitle("4 Unread")).rect;
+            ui.label("First message");
+        });
+    });
+    let bar = NavigationBar::new("inbox").back(true).title("Inbox").trailing(&TRAILING).large_title(title).show(ctx, screen);
+    if bar.clicked == Some(0) {
+        // Select was clicked.
+    }
+    let tools = Toolbar::new("inbox", &TOOLS).show(ctx, screen);
+    if tools.clicked == Some(1) {
+        // Open the search.
+    }
+}
+```
+
 ## Menus, dialogs and windows
 
 `MenuButton` turns into its menu when clicked. Items do not close it on their own, so close it when one was chosen:

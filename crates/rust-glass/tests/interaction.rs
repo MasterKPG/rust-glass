@@ -840,3 +840,35 @@ fn state_outlives_many_frames_of_a_busy_window() {
     rig.frame(&[], &mut |ctx: &mut Context| kept.set(ctx.try_get::<u32>(id)));
     assert_eq!(kept.get(), Some(42));
 }
+
+#[test]
+fn bars_follow_the_measured_layout() {
+    // iOS 27 Mail at 3x: 44 point bar buttons 16 from the edges and 11
+    // apart, and a toolbar 48 tall, 28 from the sides and bottom, whose
+    // search field takes the room the round buttons leave.
+    let screen = Rect::from_min_size(Vec2::ZERO, vec2(393.0, 600.0));
+    let mut rig = Rig::new();
+    let (mut bar, mut tools) = (None, None);
+    let trailing = [BarItem::Text("Select"), BarItem::Icon(Icon::Ellipsis)];
+    let items = [BarItem::Icon(Icon::Filter), BarItem::Search("Search"), BarItem::Icon(Icon::Compose)];
+    let mut clicked = None;
+    rig.frame(&[], &mut |ctx| {
+        bar = Some(NavigationBar::new("bar").back(true).trailing(&trailing).show(ctx, screen));
+        tools = Some(Toolbar::new("tools", &items).show(ctx, screen));
+    });
+    let (bar, tools) = (bar.unwrap(), tools.unwrap());
+    let more = bar.item(1).unwrap();
+    assert_eq!(more.size(), vec2(44.0, 44.0));
+    assert_eq!(more.max.x, 393.0 - 16.0);
+    assert_eq!(bar.item(0).unwrap().max.x, more.min.x - 11.0);
+    assert_eq!(bar.edge, 16.0 + 44.0 + 10.0);
+    let (filter, search, compose) = (tools.item(0).unwrap(), tools.item(1).unwrap(), tools.item(2).unwrap());
+    assert_eq!(filter.min, vec2(28.0, 600.0 - 28.0 - 48.0));
+    assert_eq!(compose.max.x, 393.0 - 28.0);
+    assert_eq!(search.min.x, filter.max.x + 11.0);
+    assert_eq!(search.max.x, compose.min.x - 11.0);
+    rig.click(search.center(), &mut |ctx| {
+        clicked = Toolbar::new("tools", &items).show(ctx, screen).clicked.or(clicked);
+    });
+    assert_eq!(clicked, Some(1));
+}

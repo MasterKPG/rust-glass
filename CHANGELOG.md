@@ -5,6 +5,13 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- `NavigationBar`, `LargeTitle`, `Toolbar` and `BarItem`, measured frame by frame on iOS 27 Mail recorded at 3x. The navigation bar has a round back button, 44 point glass buttons 16 points from the edges and 11 apart, and a title that blurs in once the large title scrolls under the bar buttons, its second line a few frames behind. A frosted scroll edge in the color of the content fades in over what scrolls beneath and ends in a straight line 10 points below the buttons. The toolbar lays out 48 point glass, 28 points from the sides and bottom, with a search field that takes the room left over.
+- `Weight::Heavy`, used by large titles.
+- `TextLayout::baseline`, the distance from the top of a layout to the baseline of its first line.
+- `Painter::icon_with_stroke` draws an icon with thicker or thinner lines; `Icon::STROKE` is the regular width. Filled parts grow with the lines.
+- `Icon::Mic`, `Icon::Filter` and `Icon::Compose`.
+- `Material::edge_sides`: the dark line inside the outline follows the left and right edges, as iOS 27 draws buttons and bars, instead of fading on the side away from the light.
+- An Inbox page in the showcase, and `--phone DIR` to render it as a 393 by 852 point phone screen at 3x, in light and dark. `--offsets FILE` replays a list of scroll positions frame by frame, to lay the result over a screen recording.
 - `animation::Liquid` and `Flow`: glass that flows from one rectangle into another like a drop, fitted frame by frame to the menus of iOS 27. The outline and the volume move on separate springs, and the side that changes least takes what the volume leaves it, so a growing shape first swells into a round drop and then stretches out, and a shrinking one pulls in, bulges and drains with a small give. The point both rectangles share, such as the corner a menu shares with its button, stays put. `Context::flow` turns the bulges and overshoot off with `Theme::reduce_motion`.
 - `popup_cover` tells a control drawn as a fill how much of it the glass of its popup covers.
 - `--only a,b` in the showcase limits `--motion` to the clips named.
@@ -15,6 +22,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `--preview` in the showcase also renders a menu that grows out of its button and flows back, for the README.
 
 ### Changed
+- Breaking: `Material::REGULAR` takes the look of iOS 27 bars and buttons, measured on screen recordings at 3x: no drop shadow, a crisp dark line along the outline that is darkest on the left and right edges (about a third as dark at the top and bottom, and kept over the rim on light glass), no shade under the top edge, and lighter dark glass (from 0.06 to 0.17 over black). `Material` has a new field, `edge_sides`, so a struct literal without `..` needs it. `CLEAR` and `THICK` keep their edges and shadows until they are checked against footage.
+- Breaking: `Weight` has a new variant, `Weight::Heavy`.
 - The README opens with the brand header, badges for crates.io, docs.rs, the license and the tests, links to the guide, API docs, roadmap and changelog, and a short section on what rust-glass does differently. The preview pictures and clips are rendered again from the current showcase.
 - Thumbs and the tab bar blob change shape with their change of speed instead of their signed acceleration, so the shape is the mirror image whichever way they travel. Speeding up stretches them along their path, and a stop squeezes them narrow and tall as if they ran into a wall, at the left end as at the right. Before, a stop at the left end made them wide and flat.
 - The filled part of a slider is empty with the thumb at the start and reaches the end of the track with the thumb at the end. It used to stop at the center of the thumb, short of both ends. Its start stays round as it grows from nothing.

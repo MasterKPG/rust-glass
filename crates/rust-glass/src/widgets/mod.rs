@@ -1,6 +1,7 @@
 //! Built in widgets, one module per component. The
 //! [`prelude`](crate::prelude) exports all of them.
 
+pub mod bars;
 pub mod button;
 pub mod checkbox;
 pub mod collapsing;

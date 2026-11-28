@@ -85,11 +85,20 @@ icons! {
     Palette: Line "M12 3 C7 3 3 7 3 12 C3 17 7 21 12 21 C13.3 21 14 20.2 14 19.2 C14 18 13 17.6 13 16.5 C13 15.5 13.8 15 15 15 L17 15 C19.3 15 21 13.4 21 11 C21 6.5 17 3 12 3 Z", Fill "M8.6 11.5 A1.4 1.4 0 1 1 5.8 11.5 A1.4 1.4 0 1 1 8.6 11.5 Z", Fill "M11.3 7.4 A1.4 1.4 0 1 1 8.5 7.4 A1.4 1.4 0 1 1 11.3 7.4 Z", Fill "M16.1 7.8 A1.4 1.4 0 1 1 13.3 7.8 A1.4 1.4 0 1 1 16.1 7.8 Z";
     Window: Line "M5.5 4.5 L18.5 4.5 C20.2 4.5 21 5.3 21 7 L21 17 C21 18.7 20.2 19.5 18.5 19.5 L5.5 19.5 C3.8 19.5 3 18.7 3 17 L3 7 C3 5.3 3.8 4.5 5.5 4.5 Z M3.2 9 L20.8 9";
     Calendar: Line "M5.5 5 L18.5 5 C20.2 5 21 5.8 21 7.5 L21 18 C21 19.7 20.2 20.5 18.5 20.5 L5.5 20.5 C3.8 20.5 3 19.7 3 18 L3 7.5 C3 5.8 3.8 5 5.5 5 Z M3.2 10 L20.8 10 M8 3 L8 6.5 M16 3 L16 6.5";
+    Mic: Line "M12 3.5 C13.3 3.5 14.25 4.45 14.25 5.75 L14.25 11.35 C14.25 12.65 13.3 13.6 12 13.6 C10.7 13.6 9.75 12.65 9.75 11.35 L9.75 5.75 C9.75 4.45 10.7 3.5 12 3.5 Z M5.9 10.6 C5.9 14.3 8.5 17 12 17 C15.5 17 18.1 14.3 18.1 10.6 M12 17 L12 20.1 M8.7 20.1 L15.3 20.1";
+    Filter: Line "M3.2 7 L20.8 7 M5.1 12 L18.9 12 M7 17 L17 17";
+    Compose: Line "M11.5 4.5 L7.2 4.5 C5.4 4.5 4.5 5.4 4.5 7.2 L4.5 16.8 C4.5 18.6 5.4 19.5 7.2 19.5 L16.8 19.5 C18.6 19.5 19.5 18.6 19.5 16.8 L19.5 12.5 M10.2 13.8 L10.8 11.1 L18.1 3.8 C18.7 3.2 19.6 3.2 20.2 3.8 C20.8 4.4 20.8 5.3 20.2 5.9 L12.9 13.2 Z";
 }
 
 impl Icon {
     /// Coverage mask of `px` by `px` pixels.
-    pub(crate) fn rasterize(self, px: u32) -> (Vec<u8>, u32, u32) {
+    /// Width of the lines of the built in icons, on their 24 unit grid.
+    pub const STROKE: f32 = 1.9;
+
+    /// Rasterizes the icon `px` pixels wide with lines `stroke` units wide.
+    /// Filled parts grow by the same amount as the lines, so the whole icon
+    /// gets bolder.
+    pub(crate) fn rasterize(self, px: u32, stroke: f32) -> (Vec<u8>, u32, u32) {
         let n = px.max(1);
         let mut out = vec![0u8; (n * n) as usize];
         let scale = Transform::scale(n as f32 / 24.0, n as f32 / 24.0);
@@ -102,12 +111,24 @@ impl Icon {
                         .transform(Some(scale))
                         .style(Fill::NonZero)
                         .render_into(&mut buf, None);
+                    let grow = stroke - Self::STROKE;
+                    if grow > 0.01 {
+                        let mut edge = vec![0u8; out.len()];
+                        Mask::new(*d)
+                            .size(n, n)
+                            .transform(Some(scale))
+                            .style(Stroke::new(grow).cap(Cap::Round).join(Join::Round))
+                            .render_into(&mut edge, None);
+                        for (b, e) in buf.iter_mut().zip(&edge) {
+                            *b = (*b).max(*e);
+                        }
+                    }
                 }
                 Part::Line(d) => {
                     Mask::new(*d)
                         .size(n, n)
                         .transform(Some(scale))
-                        .style(Stroke::new(1.9).cap(Cap::Round).join(Join::Round))
+                        .style(Stroke::new(stroke).cap(Cap::Round).join(Join::Round))
                         .render_into(&mut buf, None);
                 }
             }
@@ -126,7 +147,7 @@ mod tests {
     #[test]
     fn every_icon_draws_something() {
         for i in Icon::ALL {
-            let (data, ..) = i.rasterize(48);
+            let (data, ..) = i.rasterize(48, Icon::STROKE);
             let covered = data.iter().filter(|v| **v > 64).count();
             assert!(covered > 30, "{} is nearly empty ({covered})", i.name());
         }

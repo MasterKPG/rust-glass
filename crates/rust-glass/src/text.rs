@@ -31,6 +31,8 @@ pub enum Weight {
     Semibold,
     /// 700.
     Bold,
+    /// 800. Large titles use it.
+    Heavy,
 }
 
 impl Weight {
@@ -40,6 +42,7 @@ impl Weight {
             Weight::Medium => 500,
             Weight::Semibold => 600,
             Weight::Bold => 700,
+            Weight::Heavy => 800,
         }
     }
 }
@@ -127,6 +130,8 @@ pub struct TextLayout {
     pub size: Vec2,
     /// Font size it was laid out at.
     pub font_size: f32,
+    /// Distance from the top to the baseline of the first line, in points.
+    pub baseline: f32,
     pub(crate) glyphs: Vec<Glyph>,
     pub(crate) lines: Vec<Line>,
 }
@@ -213,7 +218,8 @@ impl Shelf {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Glyph(CacheKey),
-    Icon(Icon, u32),
+    /// Icon, pixel size and line width in tenths of a unit.
+    Icon(Icon, u32, u16),
 }
 
 /// Lays out text and keeps the fonts. Reach it through
@@ -400,8 +406,10 @@ impl TextEngine {
         let mut lines: Vec<Line> = Vec::new();
         let mut width = 0f32;
         let mut last_line = None;
+        let mut baseline = None;
         for run in b.layout_runs() {
             last_line = Some(run.line_i);
+            baseline.get_or_insert(run.line_y / ppp);
             let base = line_start.get(run.line_i).copied().unwrap_or(0);
             let mut stops: Vec<(usize, f32)> = Vec::with_capacity(run.glyphs.len() + 1);
             let (mut start, mut end) = (usize::MAX, 0);
@@ -448,7 +456,10 @@ impl TextEngine {
             width = w;
         }
         let height = lines.last().map_or(line_h / ppp, |l| l.top + l.height);
-        TextLayout { size: vec2(width, height), font_size: st.size, glyphs, lines }
+        // Only a layout without any run gets here; its baseline is a rough
+        // place in the line, nothing is drawn on it.
+        let baseline = baseline.unwrap_or(line_h / ppp * 0.8);
+        TextLayout { size: vec2(width, height), font_size: st.size, baseline, glyphs, lines }
     }
 
     /// Rasterize (or fetch) a glyph drawn at pixel position `pos`. Returns the
@@ -477,12 +488,13 @@ impl TextEngine {
     }
 
     /// Icon rasterized at `px` by `px` pixels.
-    pub(crate) fn icon(&mut self, icon: Icon, px: u32) -> Option<AtlasEntry> {
-        let k = Key::Icon(icon, px);
+    pub(crate) fn icon(&mut self, icon: Icon, px: u32, stroke: f32) -> Option<AtlasEntry> {
+        let tenths = (stroke * 10.0).round().clamp(1.0, 200.0) as u16;
+        let k = Key::Icon(icon, px, tenths);
         if let Some(e) = self.atlas.get(&k) {
             return *e;
         }
-        let (data, w, h) = icon.rasterize(px);
+        let (data, w, h) = icon.rasterize(px, tenths as f32 / 10.0);
         let entry = self.insert(false, w, h, data, Vec2::ZERO);
         self.atlas.insert(k, entry);
         entry

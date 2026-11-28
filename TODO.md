@@ -4,6 +4,21 @@ Short-term work. The long-term plan is in [ROADMAP.md](ROADMAP.md).
 
 ## In progress
 
+### v0.5 components (from the iPhone recordings in `references/videos/v0.5/`)
+Batch 1 has Mail (light and dark), Music (one at 240 fps), Calendar, Maps, Photos (viewer, favorites, collections) and Safari. Render with `--phone DIR`, track the scroll of a recording with frame matching, and replay it with `--offsets FILE` to compare frame by frame.
+- [x] Navigation bar with large title, scroll edge and title handover; toolbar with round buttons and a search field (Mail)
+- [x] iOS 27 look of regular glass: no drop shadow, dark line on the side edges, lighter dark glass
+- [ ] Search field in the toolbar that expands with a cancel button while the other items leave (Mail, Photos)
+- [ ] Toolbar groups: several items on one piece of glass (Photos viewer: heart, info and adjust)
+- [ ] Tab bar with the search tab and the mini player as bottom accessory; check minimize on scroll in the 240 fps Music clip
+- [ ] Sheets that grow out of their button (Mail compose, Calendar +) and detents (Maps)
+- [ ] Confirmation dialog from its button (Photos delete, Mail delete draft)
+- [ ] Context menu with a preview (Photos favorites, Safari)
+- [ ] Glass that merges and splits (Photos search circle, Safari bar)
+- [ ] Check `CLEAR` and `THICK` against the footage: clear glass over photos, menus and sheets
+- [ ] Large title stretch when the list is pulled down past the top
+- [ ] Batch 2 recordings: pickers, page control, swipe actions, palette menus, slider ticks, badges, iPad sidebar
+
 ## Next
 - [ ] Try the accessibility tree with VoiceOver on macOS (needs a Mac)
 - [ ] Try the accessibility tree with Orca on Linux (needs a Linux desktop)

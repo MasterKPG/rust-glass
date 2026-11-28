@@ -22,7 +22,7 @@ pub(crate) const GRID: usize = 4;
 /// The wallpaper each page is captured on.
 pub(crate) fn wallpaper_for(page: Page) -> usize {
     match page {
-        Page::Player | Page::Text => DUNES,
+        Page::Player | Page::Inbox | Page::Text => DUNES,
         Page::Buttons | Page::Menus | Page::Feedback | Page::Lists => PETALS,
         Page::Controls | Page::Windows => AURORA,
         Page::Selection | Page::Settings | Page::Lab => RIBBONS,
@@ -644,4 +644,40 @@ pub fn motion(dir: &str) -> Result<(), String> {
         rig.settle(2.0);
     }
     std::fs::write(format!("{dir}/album.txt"), report).map_err(|e| e.to_string())
+}
+
+/// Renders the Inbox page as a phone screen, 393 by 852 points at 3x like an
+/// iPhone screen recording, in light and dark, scrolled to `offsets`. With
+/// `--offsets FILE`, a file of one scroll position per line in points, it
+/// also renders a clip in `dir/scroll-light` at 60 frames per second, one
+/// frame per line, to lay over a recording.
+pub fn phone(dir: &str) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut rig = Rig::new(1180, 2556, 3.0)?;
+    rig.app.phone = true;
+    for (name, appearance) in [("light", 1), ("dark", 2)] {
+        rig.app.appearance = appearance;
+        rig.open(Page::Inbox, DUNES);
+        for offset in [0.0, 60.0, 90.0, 120.0, 400.0] {
+            rig.app.pages.inbox.jump = Some(offset);
+            rig.settle(1.0);
+            rig.save(&format!("{dir}/inbox-{name}-{offset:03}.png"))?;
+        }
+    }
+    let args: Vec<String> = std::env::args().collect();
+    let Some(file) = args.iter().position(|a| a == "--offsets").and_then(|i| args.get(i + 1)) else {
+        return Ok(());
+    };
+    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let offsets: Vec<f32> = text.lines().filter_map(|l| l.trim().parse().ok()).collect();
+    let folder = format!("{dir}/scroll-light");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    rig.app.appearance = 1;
+    rig.open(Page::Inbox, DUNES);
+    for (i, offset) in offsets.iter().enumerate() {
+        rig.app.pages.inbox.jump = Some(*offset);
+        rig.step(&[]);
+        rig.save(&format!("{folder}/{i:04}.png"))?;
+    }
+    Ok(())
 }

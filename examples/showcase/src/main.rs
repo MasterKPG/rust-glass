@@ -49,6 +49,9 @@ pub struct Showcase {
     appearance: usize,
     pub covers: Vec<ImageId>,
     pub pages: pages::State,
+    /// Draws the page across the whole window without the sidebar, as on a
+    /// phone. The `--phone` renders use it.
+    pub phone: bool,
 }
 
 impl Showcase {
@@ -63,6 +66,7 @@ impl Showcase {
             appearance: 0,
             covers: Vec::new(),
             pages: pages::State::default(),
+            phone: false,
         }
     }
 
@@ -155,6 +159,10 @@ impl App for Showcase {
     fn update(&mut self, ctx: &mut Context, info: &FrameInfo) {
         self.wallpaper(ctx);
         let screen = ctx.screen;
+        if self.phone {
+            pages::show(self, ctx, info, screen);
+            return;
+        }
         let sidebar =
             Rect { min: vec2(MARGIN, MARGIN), max: vec2(MARGIN + SIDEBAR_WIDTH, screen.max.y - MARGIN) };
         let page = Rect { min: vec2(sidebar.max.x + MARGIN, 0.0), max: screen.max };
@@ -227,6 +235,7 @@ fn main() {
             Some((Some(base), Some(head))) => bench::compare(base, head),
             _ => Err("usage: --compare BASE HEAD, each a file or a list of files separated by commas".into()),
         },
+        _ if folder("--phone").is_some() => capture::phone(&folder("--phone").unwrap_or_default()),
         _ if folder("--bench").is_some() => bench::run(&folder("--bench").unwrap_or_default()),
         (Some(dir), _, _) => capture::pages(&dir),
         (_, Some(dir), _) => capture::preview(&dir),

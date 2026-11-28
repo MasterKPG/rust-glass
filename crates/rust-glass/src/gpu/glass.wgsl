@@ -56,6 +56,11 @@ struct Glass {
     glow: f32,
     glow_radius: f32,
 
+    edge_sides: f32,    // 1: the dark line follows the left and right edges
+    pad0: f32,
+    pad1: f32,
+    pad2: f32,
+
     // The inside of the body that is drawn at half resolution, in pixels.
     // Empty (zero size) when the whole element is drawn here.
     interior: vec4f,
@@ -375,11 +380,18 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
         // the color of the whole body behind it.
         let sd = -d;
         let edge = gauss(max(sd - 0.18 * G.ppp, 0.0) / max(0.40 * G.ppp, 0.7));
+        var line_k = 0.0;
+        var line_c = vec3f(0.0);
         if (edge > 0.01 && g.dark_edge > 0.0) {
             let q = mix(p - n * f.half, g.origin, 0.8);
-            let body_c = vibrance(sample_wide(q, max(f.half * 0.85, 6.0 * G.ppp)), 10.0);
-            let k = g.dark_edge * edge * op * (1.0 - 0.92 * smoothstep(0.1, 0.8, far));
-            c = mix(c, body_c * 0.5, k);
+            line_c = vibrance(sample_wide(q, max(f.half * 0.85, 6.0 * G.ppp)), 10.0) * 0.5;
+            // Either it fades on the side away from the light, or, as on iOS
+            // 27, it is darkest on the left and right edges and about a third
+            // as dark at the top and bottom.
+            let by_light = 1.0 - 0.92 * smoothstep(0.1, 0.8, far);
+            let by_side = 0.35 + 0.65 * n.x * n.x;
+            line_k = g.dark_edge * edge * op * mix(by_light, by_side, g.edge_sides);
+            c = mix(c, line_c, line_k * (1.0 - g.edge_sides));
         }
         // The end of the glass: a soft band where the surface curves away,
         // a shade darker on light glass and lighter on dark glass, so the
@@ -395,11 +407,18 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
         let soft = exp(-max(sd, 0.0) / (rw * 3.2));
         let profile = 0.55 * line + 0.45 * soft * (1.0 - 0.5 * g.tint.z);
         let halo = exp(-depth / max(2.0 * G.ppp, 0.8)) * min(g.inner_glow * 2.4, 0.6) * smoothstep(0.0, 0.5, far);
-        let dir = (1.0 - 0.9 * g.dark_edge) * pow(near, 1.6) + pow(far, 1.2);
+        // The lit side of the rim dims with the dark line. A line that follows
+        // the sides is much stronger, so the rim keeps the dimming of the
+        // regular line, 0.22.
+        let rim_dark = mix(g.dark_edge, 0.22, g.edge_sides);
+        let dir = (1.0 - 0.9 * rim_dark) * pow(near, 1.6) + pow(far, 1.2);
         let key = g.rim_base + (1.0 - g.rim_base) * min(dir, 1.0);
         let rim_rgb = mix(vec3f(1.0), min(vibrance(c, 1.4) * 1.5 + 0.15, vec3f(1.0)), 0.25);
         let rim_a = clamp(g.rim * (key * profile + dir * halo), 0.0, 1.0) * op;
         c = mix(c, rim_rgb, rim_a);
+        // A line that follows the sides goes over the rim, so light glass
+        // keeps it all around, as on iOS 27. Dark glass keeps its bright rim.
+        c = mix(c, line_c, line_k * g.edge_sides * (1.0 - 0.8 * g.tint.z));
 
         c = mix(c, vec3f(1.0), g.brightness * op);
 

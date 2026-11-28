@@ -74,6 +74,7 @@ pub mod prelude {
     pub use crate::animation::{Spring, Tuning};
     pub use crate::text::{TextAlign, TextStyle, Weight};
     pub use crate::ui::Align;
+    pub use crate::widgets::bars::{BarItem, BarResponse, LargeTitle, NavigationBar, Toolbar};
     pub use crate::widgets::button::{Button, ButtonGroup, ButtonKind, ButtonSize, SplitButton};
     pub use crate::widgets::checkbox::{Checkbox, Radio};
     pub use crate::widgets::collapsing::Collapsing;

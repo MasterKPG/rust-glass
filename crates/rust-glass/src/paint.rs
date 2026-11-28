@@ -92,6 +92,8 @@ pub(crate) struct GlassInst {
     pub glow_pos: [f32; 2],
     pub glow: f32,
     pub glow_radius: f32,
+    pub edge_sides: f32,
+    pub pad: [f32; 3],
     /// The inside of the body drawn at half resolution, in pixels. Set by the
     /// renderer; empty when the glass is drawn at full resolution.
     pub interior: [f32; 4],
@@ -483,6 +485,13 @@ impl Painter<'_> {
 
     /// Draws an icon `size` points wide, centered on `center`.
     pub fn icon(&mut self, center: Vec2, size: f32, icon: Icon, color: Color) {
+        self.icon_with_stroke(center, size, icon, color, Icon::STROKE);
+    }
+
+    /// Draws an icon with lines `stroke` units wide on its 24 unit grid,
+    /// for bolder or lighter icons. [`Icon::STROKE`] is the regular weight;
+    /// filled parts grow with it.
+    pub fn icon_with_stroke(&mut self, center: Vec2, size: f32, icon: Icon, color: Color, stroke: f32) {
         if self.hidden || !Rect::from_center_size(center, Vec2::splat(size)).intersects(&self.clip) {
             return;
         }
@@ -490,7 +499,7 @@ impl Painter<'_> {
         let want = size * self.paint.ppp;
         // Even pixel sizes; small residual scale while animating.
         let px = ((want / 2.0).round() * 2.0).max(4.0);
-        let Some(e) = self.text.icon(icon, px as u32) else { return };
+        let Some(e) = self.text.icon(icon, px as u32, stroke) else { return };
         let at = center * self.paint.ppp;
         let mut min = at - Vec2::splat(want * 0.5);
         if (want - px).abs() < 0.51 {
@@ -629,6 +638,8 @@ impl Painter<'_> {
             glow_pos: [glow_at.x * s, glow_at.y * s],
             glow: glow * presence,
             glow_radius: glow_radius * s,
+            edge_sides: m.edge_sides,
+            pad: [0.0; 3],
             interior: [0.0; 4],
         };
         let l = &mut self.paint.layers[self.layer];

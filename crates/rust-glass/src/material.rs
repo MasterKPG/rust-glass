@@ -131,6 +131,11 @@ pub struct Material {
     pub rim_base: f32,
     /// Strength of the thin dark line just inside the outline.
     pub dark_edge: f32,
+    /// Where the dark line shows. At 0 it fades on the side away from the
+    /// light. At 1 it is strongest on the left and right edges and about a
+    /// third as strong at the top and bottom, as iOS 27 draws buttons and
+    /// bars.
+    pub edge_sides: f32,
     /// Light from the surroundings that spills onto the edge.
     pub light_spill: f32,
     /// Glow on the side facing away from the light.
@@ -176,16 +181,17 @@ impl Material {
         blur: 4.2,
         magnify: 1.0,
         light_range: (0.62, 1.0),
-        dark_range: (0.06, 0.52),
+        dark_range: (0.17, 0.52),
         saturation: 1.45,
         rim: 0.75,
         rim_width: 0.8,
         rim_base: 0.34,
-        dark_edge: 0.22,
+        dark_edge: 0.74,
+        edge_sides: 1.0,
         light_spill: 0.18,
         inner_glow: 0.16,
-        inner_shadow: 0.05,
-        shadow: 0.16,
+        inner_shadow: 0.0,
+        shadow: 0.0,
         shadow_radius: 16.0,
         shadow_y: 6.0,
         shadow_tint: 0.35,
@@ -207,8 +213,11 @@ impl Material {
         dark_range: (0.04, 0.92),
         saturation: 1.25,
         rim: 0.85,
+        dark_edge: 0.22,
+        edge_sides: 0.0,
         inner_glow: 0.12,
         inner_shadow: 0.07,
+        shadow: 0.16,
         ..Material::REGULAR
     };
 
@@ -229,6 +238,8 @@ impl Material {
         shadow_y: 14.0,
         light_spill: 0.26,
         inner_glow: 0.10,
+        dark_edge: 0.22,
+        edge_sides: 0.0,
         ..Material::REGULAR
     };
 
@@ -247,6 +258,7 @@ impl Material {
         rim_width: 0.75,
         rim_base: 0.06,
         dark_edge: 0.92,
+        edge_sides: 0.0,
         light_spill: 0.0,
         inner_glow: 0.20,
         inner_shadow: 0.09,
@@ -321,6 +333,7 @@ impl Material {
             rim: 0.0,
             rim_base: 0.0,
             dark_edge: 0.0,
+            edge_sides: 0.0,
             light_spill: 0.0,
             inner_glow: 0.0,
             inner_shadow: 0.0,
@@ -380,6 +393,7 @@ impl Material {
             rim_width: l(self.rim_width, o.rim_width),
             rim_base: l(self.rim_base, o.rim_base),
             dark_edge: l(self.dark_edge, o.dark_edge),
+            edge_sides: l(self.edge_sides, o.edge_sides),
             light_spill: l(self.light_spill, o.light_spill),
             inner_glow: l(self.inner_glow, o.inner_glow),
             inner_shadow: l(self.inner_shadow, o.inner_shadow),
