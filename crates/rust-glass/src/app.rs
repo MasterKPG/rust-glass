@@ -436,10 +436,11 @@ impl<A: App> Host<A> {
             let _ = write!(
                 t.out,
                 "t={time:.3} frame ui {ui_ms:.2} encode {encode_ms:.2} gpu {gpu} interval {interval:.1} ms, \
-                 {} passes, {} kpx redrawn, {} kpx captured",
+                 {} passes, {} kpx redrawn, {} kpx captured, quality {:?}",
                 g.passes,
                 g.redrawn_px / 1000,
                 g.captured_px / 1000,
+                g.quality,
             );
             if let Some((at, what)) = t.input.take() {
                 let _ = write!(t.out, ", {what} to present {:.1} ms", at.elapsed().as_secs_f32() * 1000.0);

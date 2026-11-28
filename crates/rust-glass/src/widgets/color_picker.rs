@@ -7,6 +7,7 @@ use crate::context::{Cursor, Response, Sense};
 use crate::geometry::{Rect, Vec2, vec2};
 use crate::material::{Corner, Glass};
 use crate::ui::{Ui, Widget};
+use crate::widgets::popup::{PopupFrom, popup_from, popup_shown};
 use crate::widgets::press::PressEffect;
 
 /// A color swatch that opens a picker when clicked.
@@ -41,7 +42,19 @@ impl Widget for ColorPicker<'_> {
         let mut g = Glass::new(gel.rect, Corner::Capsule, m);
         g.brightness = 0.02 * gel.amount.max(0.0);
         g.glow = gel.glow;
-        ui.painter().glass(&g);
+        g.darkness = ui.ctx.theme.dark as u32 as f32;
+        // The swatch turns into the picker: while the picker is shown it
+        // draws this glass, starting with the color of the swatch.
+        if !popup_shown(ui.ctx, r.id) {
+            ui.painter().glass(&g);
+        }
+        let from = PopupFrom::Glass {
+            rect: gel.rect,
+            corner: Corner::Capsule,
+            material: m,
+            darkness: g.darkness,
+            glow: g.glow,
+        };
 
         #[derive(Clone, Copy, Default)]
         struct Hue {
@@ -58,7 +71,7 @@ impl Widget for ColorPicker<'_> {
         }
         let before = self.color.to_hex();
         let color = &mut *self.color;
-        crate::widgets::popup::popup(ui.ctx, r.id, gel.rect, 244.0, |ui| {
+        popup_from(ui.ctx, r.id, from, 244.0, |ui| {
             let (_, mut s, mut v) = color.to_hsv();
             let pad = ui.allocate_response(vec2(212.0, 140.0), Sense::Drag);
             if pad.held

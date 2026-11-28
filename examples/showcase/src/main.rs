@@ -9,7 +9,7 @@
 //! `--capture DIR` renders every page to PNG without a window and prints
 //! timings. `--preview DIR` renders the pictures and clips of the preview
 //! folder. `--motion DIR` renders drops, presses and the album view frame by
-//! frame. `--quality full|reduced|low` renders them at that quality step.
+//! frame, and `--only a,b` limits it to the clips named. `--quality full|reduced|low` renders them at that quality step.
 //! `--bench FILE` writes the frame budget, and `--compare BASE HEAD`
 //! fails when HEAD is more than 15 percent over the budget of BASE.
 

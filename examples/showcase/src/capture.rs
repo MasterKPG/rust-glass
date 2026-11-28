@@ -435,11 +435,22 @@ pub fn preview(dir: &str) -> Result<(), String> {
 }
 
 /// Renders motion as numbered frames, 60 per second, in `dir/NAME/`: the
-/// drops of the Lists page, button and tab presses in light and dark, and the
-/// album view opening. Frame timings of the album go to `dir/album.txt`.
+/// drops of the Lists page, button and tab presses in light and dark, slider
+/// and tab bar thrown into each end, menus, the color well, the context menu
+/// and the album view opening. Frame timings of the album go to `dir/album.txt`.
 pub fn motion(dir: &str) -> Result<(), String> {
     let mut rig = Rig::new(1770, 1170, 1.5)?;
+    // `--only a,b` renders only the clips named.
+    let args: Vec<String> = std::env::args().collect();
+    let only: Option<Vec<String>> = args
+        .iter()
+        .position(|a| a == "--only")
+        .and_then(|i| args.get(i + 1))
+        .map(|list| list.split(',').map(str::to_owned).collect());
     let record = |rig: &mut Rig, name: &str, frames: usize, events: &mut dyn FnMut(usize) -> Vec<Event>| {
+        if only.as_ref().is_some_and(|o| !o.iter().any(|n| n == name)) {
+            return Ok(());
+        }
         let folder = format!("{dir}/{name}");
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         for i in 0..frames {
@@ -515,8 +526,84 @@ pub fn motion(dir: &str) -> Result<(), String> {
     }
     rig.app.appearance = 0;
 
+    // Thumbs thrown into each end and held there: the shape must be the
+    // mirror image on the way left and on the way right.
+    rig.open(Page::Controls, AURORA);
+    let (lo, hi) = (rig.slider_point("volume slider", 0.0), rig.slider_point("volume slider", 1.0));
+    let mid = lo.lerp(hi, 0.5);
+    for (name, to) in [("slider_right", hi + vec2(60.0, 0.0)), ("slider_left", lo - vec2(60.0, 0.0))] {
+        record(&mut rig, name, 90, &mut |i| match i {
+            0 => vec![Event::PointerMoved(mid), Event::PointerDown],
+            11..=18 => {
+                let t = (i - 10) as f32 / 8.0;
+                vec![Event::PointerMoved(mid.lerp(to, t))]
+            }
+            60 => vec![Event::PointerUp],
+            _ => vec![],
+        })?;
+        rig.click(mid);
+        rig.settle(1.5);
+    }
+    rig.open(Page::Selection, RIBBONS);
+    let tabs = rig.mark("tab bar");
+    for (name, dx) in [("tabs_right", 260.0), ("tabs_left", -260.0)] {
+        rig.click(tabs);
+        rig.settle(1.5);
+        record(&mut rig, name, 80, &mut |i| match i {
+            0 => vec![Event::PointerMoved(tabs), Event::PointerDown],
+            11..=18 => {
+                let t = (i - 10) as f32 / 8.0;
+                vec![Event::PointerMoved(tabs + vec2(dx * t, 0.0))]
+            }
+            50 => vec![Event::PointerUp],
+            _ => vec![],
+        })?;
+    }
+
+    // Menus that grow out of what opened them and flow back into it.
+    rig.open(Page::Menus, PETALS);
+    let options = rig.mark("options menu");
+    record(&mut rig, "menu", 80, &mut |i| match i {
+        0 => vec![Event::PointerMoved(options), Event::PointerDown],
+        3 => vec![Event::PointerUp],
+        45 => vec![Event::PointerMoved(vec2(40.0, 40.0)), Event::PointerDown],
+        46 => vec![Event::PointerUp],
+        _ => vec![],
+    })?;
+    rig.settle(1.0);
+    let well = rig.mark("color well");
+    record(&mut rig, "color_well", 80, &mut |i| match i {
+        0 => vec![Event::PointerMoved(well), Event::PointerDown],
+        3 => vec![Event::PointerUp],
+        45 => vec![Event::PointerMoved(vec2(40.0, 40.0)), Event::PointerDown],
+        46 => vec![Event::PointerUp],
+        _ => vec![],
+    })?;
+    rig.settle(1.0);
+    let tinted = rig.mark("tinted button");
+    record(&mut rig, "tinted_press", 50, &mut |i| match i {
+        0 => vec![Event::PointerMoved(tinted), Event::PointerDown],
+        6 => vec![Event::PointerUp],
+        _ => vec![],
+    })?;
+    rig.reveal("context card");
+    let card = rig.mark("context card") + vec2(-60.0, -10.0);
+    // A second right click elsewhere on the card closes the first menu
+    // where it is and opens a new one there.
+    let again = card + vec2(-110.0, 25.0);
+    record(&mut rig, "context_menu", 110, &mut |i| match i {
+        0 => vec![Event::PointerMoved(card), Event::SecondaryDown],
+        40 => vec![Event::PointerMoved(again), Event::SecondaryDown],
+        80 => vec![Event::PointerMoved(vec2(40.0, 40.0)), Event::PointerDown],
+        81 => vec![Event::PointerUp],
+        _ => vec![],
+    })?;
+
     // The album view, opened and closed three times, with the time of each
     // frame.
+    if only.as_ref().is_some_and(|o| !o.iter().any(|n| n == "album")) {
+        return Ok(());
+    }
     let mut report = String::new();
     rig.open(Page::Player, DUNES);
     rig.scroll(rig.mark("player content"), -1000.0);

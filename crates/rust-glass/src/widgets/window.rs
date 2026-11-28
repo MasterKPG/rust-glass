@@ -5,6 +5,7 @@ use crate::context::{Context, Id, Order, Sense};
 use crate::geometry::{Rect, Vec2, lerp, smoothstep, vec2};
 use crate::icon::Icon;
 use crate::material::{Corner, Glass};
+use crate::paint::Feather;
 use crate::text::{TextStyle, Weight};
 use crate::ui::Ui;
 use crate::widgets::press::PressEffect;
@@ -139,8 +140,17 @@ impl<'a> Window<'a> {
         }
         if s.fold.value < 0.995 {
             let inner = Rect { min: vec2(r.min.x + 18.0, r.min.y + bar_h), max: vec2(r.max.x - 18.0, 1.0e5) };
+            // Inside the rounded glass, also while it grows and shrinks, so
+            // content never shows a square corner past it.
+            let mask = ctx.painter(layer, Rect::EVERYTHING).add_mask(
+                body.shrink(1.0),
+                Corner::Radius(25.0),
+                false,
+                Feather::default(),
+            );
             let mut ui = Ui::new(ctx, layer, id, inner);
             ui.clip = Rect { min: body.min, max: vec2(body.max.x, r.min.y + h) };
+            ui.mask = mask;
             ui.surface = surf;
             ui.opacity = op * (1.0 - s.fold.value).clamp(0.0, 1.0);
             ui.enabled = open;

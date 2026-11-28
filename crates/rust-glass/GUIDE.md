@@ -449,7 +449,11 @@ fn overlays(ctx: &mut Context, o: &mut Overlays) {
 
 `modal` is an `alert` with your own content. Escape closes menus, alerts, modals and sheets.
 
-`context_menu(ui.ctx, &response, width, |ui| ...)` opens a menu on a right click on the widget that returned `response`. `response.on_hover_text(ui, "text")` shows a tooltip.
+`context_menu(ui.ctx, &response, width, |ui| ...)` opens a menu on a right click on the widget that returned `response`. It grows at the pointer out of a small drop and shrinks back into it. A right click elsewhere on the widget while it is open closes it where it is and opens a new one at the new place, so the content closure is an `FnMut` that may run twice in a frame while the old menu leaves. `response.on_hover_text(ui, "text")` shows a tooltip.
+
+A control of your own can open a menu that grows out of its glass with `popup_from`. Pass `PopupFrom::Glass` with the shape, corners, material, darkness and press glow of the control: the glass first pinches into a small round drop, the drop swells round and stretches into the menu, and the menu flows back into the control when it closes, and its content stays inside its rounded shape. Skip painting the control's glass while `popup_shown(ctx, id)` is true, so there is only ever one piece of glass. `PopupFrom::Fill` lifts a control drawn as a fill, such as a button on a glass card, into the glass of the menu: fade the fill by `1.0 - popup_cover(ctx, id)`. `PopupFrom::Point` grows from a point.
+
+Popups flow like a drop of liquid, fitted frame by frame to the menus of iOS 27. The press throws the glass out of the control, the volume pours in ahead of the outline so the drop first swells round, and it then stretches into the menu and pulls its short side back. On the way home the outline pulls in first, the side bulges, and the drop drains into the control and lands with a small give. The motion is `animation::Liquid`, with `Flow::GROW` and `Flow::SHRINK`; use it for glass of your own that changes shape. With `Theme::reduce_motion` it moves without bulges or overshoot.
 
 ## Images and wallpaper
 
@@ -703,7 +707,7 @@ fn status(ui: &mut Ui, info: &FrameInfo) {
 
 | Value | Meaning |
 | --- | --- |
-| `Auto` | The default for windows. Full quality, one step lower after three large frames over `Quality::AUTO_BUDGET_MS` (14 ms) of GPU time, and back up after 120 frames with plenty of room. Needs a GPU that can time frames. |
+| `Auto` | The default for windows. Full quality, one step lower after six large frames in a row over `Quality::AUTO_BUDGET_MS` (14 ms) of GPU time, and back up after 120 frames with plenty of room. The first frames after the window was idle do not count, as the GPU is still clocking up. Needs a GPU that can time frames. |
 | `Full` | Always full quality. `Headless` starts with it. |
 | `Reduced` | Glass casts no shadow, so it covers only its body. On integrated GPUs glass costs by the pixels it covers, so this saves the most: about 12 percent of a 4K frame on Intel UHD Graphics, and a fifth of opening a menu or a sheet. |
 | `Low` | Also no rainbow edges, no light spilled onto edges, and plain filtered blur. |

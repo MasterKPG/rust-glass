@@ -4,6 +4,34 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- `animation::Liquid` and `Flow`: glass that flows from one rectangle into another like a drop, fitted frame by frame to the menus of iOS 27. The outline and the volume move on separate springs, and the side that changes least takes what the volume leaves it, so a growing shape first swells into a round drop and then stretches out, and a shrinking one pulls in, bulges and drains with a small give. The point both rectangles share, such as the corner a menu shares with its button, stays put. `Context::flow` turns the bulges and overshoot off with `Theme::reduce_motion`.
+- `popup_cover` tells a control drawn as a fill how much of it the glass of its popup covers.
+- `--only a,b` in the showcase limits `--motion` to the clips named.
+- `popup_from` and `PopupFrom` say what a popup grows out of. `PopupFrom::Glass` takes over the glass of the control that opened it: the popup starts with its shape, corners, material and press glow, turns into the menu, and flows back into the control when it closes, so there is only ever one piece of glass. `PopupFrom::Fill` fades in from a control drawn as a fill, and `PopupFrom::Point` grows from a point. `popup_shown` tells a control when to leave its glass to the popup.
+- `Corner::Exact` gives corner radii and the exponent of the curve directly, and `Corner::blend` turns one kind of corner into another without a jump.
+- `--motion` in the showcase also renders the slider and the tab bar thrown into each end, a menu, the color well and the context menu, frame by frame.
+- The trace written with `RUST_GLASS_TRACE` shows the quality step of each frame.
+
+### Changed
+- Thumbs and the tab bar blob change shape with their change of speed instead of their signed acceleration, so the shape is the mirror image whichever way they travel. Speeding up stretches them along their path, and a stop squeezes them narrow and tall as if they ran into a wall, at the left end as at the right. Before, a stop at the left end made them wide and flat.
+- The filled part of a slider is empty with the thumb at the start and reaches the end of the track with the thumb at the end. It used to stop at the center of the thumb, short of both ends. Its start stays round as it grows from nothing.
+- Every popup flows on `Liquid`. The glass of the control pinches into a small round drop, a little smaller than its short side and moved a little towards the menu, as in the iOS 27 footage. The drop swells round and stretches into the menu, and the menu rounds up, bulges and drains back into the control. While it flows the glass is a capsule, with round ends and straight sides, and it takes on its corners as it settles, so a long control such as the color well no longer turns into a wide oval. Before, the shape grew like a rectangle scaled from its corner. It now measures its content in the frame it opens, so it never turns towards a new shape halfway.
+- A menu button or combo box on a glass card lifts its fill into the glass of its menu and takes it back as the menu lands, instead of fading the menu in over it.
+- A context menu grows at the pointer from a small round drop.
+- A `Liquid` shape that grows never gets wider than it is long on the way, unless it starts or ends that way. A menu about as tall as it is wide grows out of its drop as a circle; before, the volume ran ahead of the outline and it shot out into an oval almost three times as wide as tall.
+- A press outside an open popup with the secondary button closes it too.
+- Breaking: `context_menu`, `popup` and `popup_from` take the content as `FnMut` instead of `FnOnce`.
+- The fill of a slider ends under the middle of the thumb, as on iOS, and only near the ends, once the edge of the lifted thumb passes the end of the track, does it ease to that end of the track. The track is 7 points shorter at each end, so the thumb runs past it as on iOS.
+- A menu button, combo box and color well turn into their menu: the menu starts as the glass of the control, with its corners, and the color well's picker starts in its color. When the menu closes, its content blurs out, the glass flows back into the control with a small give, and the control's label comes back sharp on top of it. Before, the menu faded in over the control and the label snapped from blurred to sharp at the end.
+- The content of a popup and of a window stays inside their rounded glass while they grow and shrink. It was cut by a plain rectangle, so for a few frames square corners of the content, such as the color pad of the picker, showed past the rounded glass.
+- `Quality::Auto` leaves out the first 15 timed frames after the window was idle, while the GPU clocks up, and steps down after six slow frames in a row instead of three. Before, nearly every animation that started from rest stepped down partway through, which took away shadows, rainbow edges and the smooth blur filter for two seconds and changed the look of every edge during the motion.
+- Breaking: `Corner` has a new variant, `Corner::Exact`, so a `match` on it needs an arm for it.
+
+### Fixed
+- A popup no longer leaves the control without glass for a frame when it hands the glass back.
+- A right click elsewhere on the target of an open context menu no longer moves the open menu there in one jump. The open menu closes where it is and a new one grows at the new place.
+
 ## [0.4.0] - 2026-11-28
 
 ### Added

@@ -3,13 +3,15 @@
 use crate::accessibility::Role;
 use crate::animation::Tuning;
 use crate::color::Color;
-use crate::context::{Context, Cursor, Response, Sense};
+use crate::context::{Context, Cursor, Order, Response, Sense};
 use crate::geometry::{Rect, Vec2, vec2};
 use crate::icon::Icon;
 use crate::material::{Corner, Glass};
 use crate::text::{TextStyle, Weight};
 use crate::ui::{Ui, Widget};
-use crate::widgets::popup::{popup, popup_presence, popup_progress};
+use crate::widgets::popup::{
+    PopupFrom, popup_cover, popup_from, popup_presence, popup_progress, popup_shown,
+};
 use crate::widgets::press::PressEffect;
 
 /// Row inside a menu.
@@ -160,19 +162,47 @@ impl<'a> MenuButton<'a> {
             n.label(if has_text { self.label } else { self.icon.map_or("Menu", Icon::name) }).expanded(open);
         }
         let t = popup_progress(ui.ctx, r.id);
+        let shown = popup_shown(ui.ctx, r.id);
         let gel = PressEffect::update(ui.ctx, &r, 1.0);
         let fade = 1.0 - popup_presence(t);
         let mut s = ui.surface;
-        if ui.surface.is_glass() {
+        // The glass of the button becomes the menu: while the menu is shown
+        // the popup draws it, starting from the shape and look of the button.
+        // A button drawn as a fill on glass is lifted into the glass of the
+        // menu as it sets off, and comes back as the menu lands.
+        let from = if ui.surface.is_glass() {
             let c = s.fill_color();
-            ui.painter().fill(gel.rect, Corner::Capsule, c.fade(fade * (1.0 + 0.5 * gel.hover)));
+            let lifted = 1.0 - popup_cover(ui.ctx, r.id);
+            ui.painter().fill(gel.rect, Corner::Capsule, c.fade(lifted * (1.0 + 0.5 * gel.hover)));
+            PopupFrom::Fill { rect: gel.rect, corner: Corner::Capsule }
         } else {
             let mut g = Glass::new(gel.rect, Corner::Capsule, ui.ctx.theme.regular);
             s = ui.ctx.prepare_glass(r.id, &mut g, true).surface();
             gel.apply(&mut g);
-            g.presence = fade;
-            ui.painter().glass(&g);
-        }
+            if !shown {
+                ui.painter().glass(&g);
+            }
+            PopupFrom::Glass {
+                rect: gel.rect,
+                corner: Corner::Capsule,
+                material: g.material,
+                darkness: g.darkness,
+                glow: g.glow,
+            }
+        };
+        ui.focus_ring(r.id, gel.rect, Corner::Capsule);
+        let width = self.width.max(gel.rect.width());
+        // A menu from a control draws its content once a frame.
+        let mut f = Some(f);
+        popup_from(ui.ctx, r.id, from, width, |ui| {
+            if let Some(f) = f.take() {
+                f(ui);
+            }
+        });
+
+        // The label sits on the glass. While the menu has the glass, the
+        // label is drawn on top of it, so it stays sharp as the menu flows
+        // back into the button, as on iOS.
         let c = s.text_color().fade(fade);
         let content = l.size.x + iw + gap + cw;
         let k = gel.scale;
@@ -183,7 +213,16 @@ impl<'a> MenuButton<'a> {
         };
         let cy = gel.rect.center().y;
         let sec = s.secondary_color().fade(fade);
-        let mut p = ui.painter();
+        let mut p = if shown {
+            let (clip, mask, opacity) = (ui.clip, ui.mask, ui.opacity);
+            let layer = ui.ctx.layer(r.id.with("popup"), Order::Popup);
+            let mut p = ui.ctx.painter(layer, clip);
+            p.mask = mask;
+            p.opacity = opacity;
+            p
+        } else {
+            ui.painter()
+        };
         if let Some(i) = self.icon {
             p.icon(vec2(x + iw * k * 0.5, cy), 17.0 * k, i, c);
             x += (iw + gap) * k;
@@ -194,10 +233,6 @@ impl<'a> MenuButton<'a> {
         if self.chevron {
             p.icon(vec2(gel.rect.max.x - 18.0, cy), 15.0, Icon::ChevronsUpDown, sec);
         }
-        ui.focus_ring(r.id, gel.rect, Corner::Capsule);
-        let anchor = gel.rect;
-        let width = self.width.max(anchor.width());
-        popup(ui.ctx, r.id, anchor, width, f);
         r
     }
 }
@@ -243,8 +278,11 @@ impl<'a> ComboBox<'a> {
     }
 }
 
-/// Menu on secondary click, forming at the pointer.
-pub fn context_menu(ctx: &mut Context, target: &Response, width: f32, f: impl FnOnce(&mut Ui)) {
+/// Menu on secondary click. It grows out of a small drop at the pointer and
+/// shrinks back into it when it closes. A secondary click elsewhere on the
+/// target while it is open closes it there and opens a new one at the new
+/// place, so `f` may run twice in a frame while the old one leaves.
+pub fn context_menu(ctx: &mut Context, target: &Response, width: f32, f: impl FnMut(&mut Ui)) {
     let id = target.id.with("ctx");
     if target.secondary_clicked {
         let p = ctx.pointer_or(target.rect.center());
@@ -252,5 +290,5 @@ pub fn context_menu(ctx: &mut Context, target: &Response, width: f32, f: impl Fn
         ctx.set_popup(id, true);
     }
     let at: Vec2 = ctx.get(id);
-    popup(ctx, id, Rect::from_center_size(at, Vec2::splat(18.0)), width, f);
+    popup_from(ctx, id, PopupFrom::Point(at), width, f);
 }

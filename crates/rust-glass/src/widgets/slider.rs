@@ -9,6 +9,7 @@ use crate::context::{Cursor, Response, Sense};
 use crate::geometry::{Rect, smoothstep, vec2};
 use crate::input::Key;
 use crate::material::Corner;
+use crate::paint::Feather;
 use crate::text::{TextStyle, Weight};
 use crate::ui::{Ui, Widget};
 use crate::widgets::press::rubber_band;
@@ -141,14 +142,28 @@ impl Widget for Slider<'_> {
         let accent = self.tint.unwrap_or(ui.ctx.theme.accent);
         let track_c = self.track.unwrap_or(ui.surface.strong_fill_color());
         let knob = self.knob.unwrap_or(ui.surface.thumb_color());
-        let track = Rect::from_center_size(r.rect.center(), vec2(w, track_h));
+        // As on iOS the thumb runs a little past both ends of the track: its
+        // center stops 11.5 points short of each end.
+        let reach = TRAVEL_PAST_TRACK * k;
+        let track = Rect::from_center_size(r.rect.center(), vec2(w - 2.0 * reach, track_h));
         let thumb = thumb_rect(ui.ctx, vec2(px, cy), &f);
         let glass = thumb_glass(ui.ctx, thumb, &f, knob, k);
         let step = self.step;
         let mut p = ui.painter();
         p.fill(track, Corner::Circular(track_h), track_c);
-        let fill = Rect { min: track.min, max: vec2(px.max(track.min.x + track_h), track.max.y) };
-        p.fill(fill, Corner::Circular(track_h), accent);
+        // The fill ends under the middle of the thumb. Only once the edge of
+        // the lifted thumb passes the end of the track does the end of the
+        // fill leave the middle, so it reaches the end of the track with the
+        // thumb at the end and is empty with the thumb at the start.
+        let end = fill_end(ox + d.pos.value, track, ox + x0, ox + x1, lifted.x * 0.5);
+        if end - track.min.x >= track_h {
+            p.fill(Rect { min: track.min, max: vec2(end, track.max.y) }, Corner::Circular(track_h), accent);
+        } else if end > track.min.x + 0.01 {
+            let cut = Rect { min: track.min - vec2(1.0, 1.0), max: vec2(end, track.max.y + 1.0) };
+            let m = p.add_mask(cut, 0.0, false, Feather::default());
+            let cap = Rect { min: track.min, max: vec2(track.min.x + track_h, track.max.y) };
+            p.with_mask(m, |p| p.fill(cap, Corner::Circular(track_h), accent));
+        }
         if let Some(s) = step {
             let n = (span / s).round() as i32;
             if (1..=12).contains(&n) {
@@ -167,6 +182,29 @@ impl Widget for Slider<'_> {
         ui.focus_ring(r.id, thumb, Corner::Capsule);
         r
     }
+}
+
+/// How far the thumb of a slider runs past each end of the track, in points
+/// at scale 1, measured on iOS.
+const TRAVEL_PAST_TRACK: f32 = 7.0;
+
+/// Where the fill of a slider ends with the thumb centered at `c`. The thumb
+/// travels from `x0` to `x1`, inside the ends of `track`, and is `half` wide
+/// on each side when lifted. In the middle the fill ends at the center of
+/// the thumb. Once the edge of the thumb passes the end of the track the end
+/// of the fill eases away from the center to that end of the track, with no
+/// kink where it leaves the center.
+fn fill_end(c: f32, track: Rect, x0: f32, x1: f32, half: f32) -> f32 {
+    let ease = |c: f32, x: f32, end: f32| {
+        // How far the center is from the end of the track at the end of its
+        // travel, and how long it takes to come back to the center.
+        let gap = x - end;
+        let span = (end + half * gap.signum() - x).abs().max(1.0);
+        let u = ((c - x) / (span * gap.signum())).clamp(0.0, 1.0);
+        if (c - x) * gap.signum() <= 0.0 { end } else { c - gap * (1.0 - u) * (1.0 - u) }
+    };
+    let e = if c - x0 < x1 - c { ease(c, x0, track.min.x) } else { ease(c, x1, track.max.x) };
+    e.clamp(track.min.x, track.max.x)
 }
 
 /// Drag left and right, or use the arrows, to change a number.
@@ -331,5 +369,33 @@ impl Ui<'_> {
     /// Adds a slider for `value` within `range`.
     pub fn slider(&mut self, value: &mut f32, range: RangeInclusive<f32>) -> Response {
         self.add(Slider::new(value, range))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fill_ends_under_the_middle_of_the_thumb_until_the_ends() {
+        // A slider 300 wide at scale 1: travel 18.5 to 281.5, track 7 to 293,
+        // lifted thumb 25.2 to each side.
+        let track = Rect::from_min_size(vec2(7.0, 0.0), vec2(286.0, 7.2));
+        let at = |c: f32| fill_end(c, track, 18.5, 281.5, 25.2);
+        assert_eq!(at(18.5), 7.0);
+        assert_eq!(at(281.5), 293.0);
+        assert_eq!(at(0.0), 7.0);
+        assert_eq!(at(300.0), 293.0);
+        for c in [32.2, 60.0, 150.0, 240.0, 267.8] {
+            assert!((at(c) - c).abs() < 1e-3, "{c}: {}", at(c));
+        }
+        // It moves on without going back or jumping.
+        let mut last = at(18.5);
+        for i in 1..=2630 {
+            let c = 18.5 + i as f32 * 0.1;
+            let e = at(c);
+            assert!(e >= last && e - last < 0.3, "{c}: {last} then {e}");
+            last = e;
+        }
     }
 }

@@ -55,8 +55,10 @@ pub struct Thumb {
     /// Center along the axis of travel, from the left edge of the control.
     pub pos: Spring,
     pub lift: Spring,
-    /// Follows the velocity; its own rate of change is the smoothed
-    /// acceleration that shapes the drop.
+    /// Follows the speed; its own rate of change is the smoothed change of
+    /// speed that shapes the drop. Speed has no direction, so a drop that
+    /// speeds up stretches along its path and one that stops squeezes against
+    /// it the same way whichever way it travels.
     chase: Spring,
 }
 
@@ -166,12 +168,15 @@ impl Thumb {
         let lift = self.lift.value.max(0.0);
         let base = rest.lerp(lifted, lift);
         // The chase is a speed in points per second and shows only through
-        // its rate of change, as a stretch. It stops once what is left of it
-        // changes the size by less than its precision in points.
+        // its rate of change: speeding up stretches the drop along its path,
+        // slowing down squeezes it, as if it ran into a wall. It follows the
+        // speed rather than the signed velocity, so the shape is the mirror
+        // image when the drop travels the other way. It stops once what is
+        // left of it changes the size by less than its precision in points.
         let stretch = base.x.max(base.y) * flex.amount / (flex.at * 1000.0) * (0.2 + 0.8 * lift.min(1.0));
         let rate = std::f32::consts::TAU / flex.chase.response.max(0.01);
         let precision = POINTS / (stretch * rate).max(1e-6);
-        moving |= self.chase.step_within(self.pos.velocity, flex.chase, dt, precision);
+        moving |= self.chase.step_within(self.pos.velocity.abs(), flex.chase, dt, precision);
         if moving {
             ctx.request_repaint();
         }
@@ -325,6 +330,31 @@ mod tests {
         assert!(hi.x < lifted.x * 1.25 && lo.y > lifted.y * 0.8, "{lo:?} {hi:?}");
         let settled = settled_at.unwrap_or(0);
         assert!(settled < 24, "settled after {settled} frames");
+    }
+
+    #[test]
+    fn mirrored_paths_give_the_same_shape() {
+        // A quick throw to the right and the same throw to the left.
+        let throw = |t: f32| 200.0 + 150.0 * (1.0 - (-t * 9.0).exp()) - 60.0 * (t * 4.0).sin();
+        let right = run(throw, 150);
+        let left = run(|t| 400.0 - throw(t), 150);
+        for (i, (a, b)) in right.iter().zip(&left).enumerate() {
+            assert!((*a - *b).length() < 1e-3, "frame {i}: {a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_stop_squeezes_at_either_end() {
+        // Thrown at a wall on the right, then at a wall on the left: each stop
+        // makes the drop narrower and taller, never wider.
+        for to in [600.0, -200.0] {
+            let sizes = run(|t| if t < 0.25 { 200.0 + (to - 200.0) * t / 0.25 } else { to }, 90);
+            let after: Vec<Vec2> = sizes[16..40].to_vec();
+            let narrowest = after.iter().map(|s| s.x).fold(1e9, f32::min);
+            let widest = after.iter().map(|s| s.x).fold(0.0, f32::max);
+            assert!(narrowest < 50.0 * 0.95, "to {to}: {narrowest}");
+            assert!(widest - 50.0 < 50.0 - narrowest, "to {to}: {narrowest} {widest}");
+        }
     }
 
     #[test]

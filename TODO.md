@@ -43,6 +43,13 @@ Short-term work. The long-term plan is in [ROADMAP.md](ROADMAP.md).
 - [ ] Glass container: several glass shapes that merge and split as one surface, with ids that morph between states
 - [ ] Concentric corners: children take the radius of their container minus the padding
 
+### Motion
+- [ ] Check on the Windows desktop whether edges still look pixelated during morphs now that `Quality::Auto` ignores the clock up after idle; run with `RUST_GLASS_TRACE` to see the quality step of each frame
+- [ ] Sheets and alerts could open on `Liquid` too, and the split button could use it for its drops
+- [ ] The reference only shows menus from round buttons: check a menu from a long control (a pill like the color well) against iOS footage, especially whether it closes through a drop as it opens
+- [ ] Per-corner give for a landing drop: iOS menus land lopsided for a frame or two, ours stay symmetric
+- [ ] The album and `Context::morph` could squeeze and stretch with their change of speed like thumbs
+
 ### Speed
 - [ ] Several damage rectangles instead of one, for two things that animate far apart
 - [ ] The Lists & Drag page allocates about 960 times per frame against about 330 elsewhere: find what its rows allocate
@@ -54,6 +61,9 @@ Short-term work. The long-term plan is in [ROADMAP.md](ROADMAP.md).
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] Menu drops (2026-11-28): popups grow out of a small round drop the control pinches into, flowing glass is a capsule instead of an oval, a growing drop stays round, a second right click closes the open context menu and opens a new one
+- [x] Liquid motion (2026-11-28): `Liquid` fitted to the iOS 27 menu clip (about 4 px off per frame); every popup flows on it, fills on glass cards lift into their menu, context menus grow from a small drop; slider fill under the middle of the thumb until the ends, track shorter than the thumb's travel as on iOS
+- [x] Motion pass (2026-11-28): thumbs and the tab bar blob shaped by change of speed, the same both ways and squeezed at either end; slider fill that reaches both ends; menus, combo boxes and the color well that grow out of their control's glass and flow back into it; context menus from the pointer; popup and window content kept inside the rounded glass; `Quality::Auto` that ignores the GPU clocking up after idle
 - [x] v0.4 speed work (2026-11-28): the inside of large blurred glass drawn at half resolution (4 percent faster pages at 4K, album and sheet transitions 5 to 11 percent, same picture within one step of 8 bit color); `Quality` with an automatic step that drops glass shadows first (12 to 16 percent at 4K, a fifth of a menu or sheet opening); renderer lists and widget state reused from frame to frame (about 450 allocations per frame down to about 330, the rest inside wgpu), with the count in the frame budget
 - [x] Fixes (2026-11-28): caret after a new line in multi-line fields, segmented selection centered at every scale, dark glass edges without a light band, a tighter tab bar blob checked against the iOS 27 clips
 - [x] Speed pass (2026-11-27): frame budget per page and per interaction, checked in CI against the commit before; blurred glass skips the sharp copy (captures down about 70 percent); springs stop once their motion no longer shows (a switch rests after 61 frames instead of 153). Shader variants without the lens were measured and dropped: the branches are the same across a draw, so they cost nothing to skip

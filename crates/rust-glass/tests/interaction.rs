@@ -294,6 +294,46 @@ fn menu_closes_on_outside_press_and_escape() {
 }
 
 #[test]
+fn context_menu_asked_for_elsewhere_closes_and_opens_there() {
+    let mut rig = Rig::new();
+    // Left edges of the first item of every menu drawn in the last frame.
+    let items = std::cell::RefCell::new(Vec::<f32>::new());
+    let mut ui = |ctx: &mut Context| {
+        items.borrow_mut().clear();
+        page(ctx, |ui| {
+            let card = ui.allocate(vec2(560.0, 460.0));
+            let r = ui.interact(ui.make_id("card"), card, Sense::Click);
+            context_menu(ui.ctx, &r, 200.0, |ui| {
+                items.borrow_mut().push(ui.add(MenuItem::new("Open")).rect.min.x);
+                ui.add(MenuItem::new("Rename"));
+            });
+        })
+    };
+    let right_click = |p: Vec2| [Event::PointerMoved(p), Event::SecondaryDown];
+    rig.idle(2, &mut ui);
+    rig.frame(&right_click(vec2(100.0, 100.0)), &mut ui);
+    rig.idle(60, &mut ui);
+    assert_eq!(*items.borrow(), [108.0]);
+    // A second right click away from the menu: the first menu stays where
+    // it is while it leaves, and a new one grows at the new place.
+    rig.frame(&right_click(vec2(300.0, 400.0)), &mut ui);
+    let mut both = false;
+    for _ in 0..4 {
+        rig.idle(1, &mut ui);
+        let items = items.borrow();
+        both |=
+            items.iter().any(|x| (x - 108.0).abs() < 12.0) && items.iter().any(|x| (x - 308.0).abs() < 20.0);
+    }
+    assert!(both, "the old menu jumped instead of closing where it was");
+    rig.idle(60, &mut ui);
+    assert_eq!(*items.borrow(), [308.0]);
+    // A right click outside the card closes it.
+    rig.frame(&right_click(vec2(700.0, 580.0)), &mut ui);
+    rig.idle(60, &mut ui);
+    assert!(items.borrow().is_empty(), "{:?}", items.borrow());
+}
+
+#[test]
 fn scroll_moves_content_and_returns_from_the_end() {
     let mut rig = Rig::new();
     let mut y = 0.0;

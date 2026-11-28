@@ -59,6 +59,11 @@ Goal: usable outside its own window.
 - Touch gestures with momentum, and tilt from device sensors
 - Screen readers checked with VoiceOver and Orca
 
+### v1.0: Stable
+Goal: the first stable version, with an API that keeps working across minor releases.
+- A stable public API, with breaking changes only in major versions
+- Open contributions: a CONTRIBUTING guide, issue and pull request templates, and review of outside pull requests
+
 ## egui integration
 egui draws everything in one render pass. Glass has to sample what is already drawn below it, so glass widgets cannot simply be dropped into that pass. The plan keeps egui for layout, input and its own widgets, and lets rust-glass render the frame:
 

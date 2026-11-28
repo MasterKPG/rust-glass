@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use crate::accessibility::{Access, Action, LayerInfo, Node, Role};
-use crate::animation::{Spring, Spring2d, SpringRect, Tuning};
+use crate::animation::{Flow, Spring, Spring2d, SpringRect, Tuning};
 use crate::color::Color;
 use crate::geometry::{Rect, Vec2, vec2};
 use crate::input::{Event, Input, Key};
@@ -747,7 +747,24 @@ impl Context {
         if self.theme.reduce_motion { Tuning::new(tuning.response.min(0.25), 1.0) } else { tuning }
     }
 
+    /// Returns `flow` as it should be used: unchanged, or without bulges,
+    /// pushes and overshoot when [`Theme::reduce_motion`] is on.
+    pub fn flow(&self, flow: Flow) -> Flow {
+        if self.theme.reduce_motion {
+            let t = self.tuning(flow.stretch);
+            Flow { stretch: t, volume: t, drain: 0.0, kick: 0.0 }
+        } else {
+            flow
+        }
+    }
+
     // ----- layers -----
+
+    /// Puts layer `i` in front of the others of its order.
+    pub(crate) fn raise_layer(&mut self, i: usize) {
+        self.z_top += 1;
+        self.layers[i].z = self.z_top;
+    }
 
     /// Returns the index of the layer `id`, created on first use. Layers draw in
     /// [`Order`], and within an order the one used or clicked last is on top.
@@ -1311,9 +1328,11 @@ impl Context {
         self.set_popup(id, o);
     }
 
-    /// Returns `true` if the pointer was pressed this frame outside `rect`.
+    /// Returns `true` if the pointer was pressed this frame outside `rect`,
+    /// with either button.
     pub fn pressed_outside(&self, rect: Rect) -> bool {
-        self.input.pressed && self.input.pointer.is_some_and(|p| !rect.contains(p))
+        (self.input.pressed || self.input.secondary_clicked)
+            && self.input.pointer.is_some_and(|p| !rect.contains(p))
     }
 
     /// Returns the pointer position, or `fallback` while the pointer is outside

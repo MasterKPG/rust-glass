@@ -58,10 +58,12 @@ pub fn show(state: &mut State, marks: &mut Marks, ui: &mut Ui) {
 
     section(ui, "Color picker", |ui| {
         ui.horizontal(|ui| {
-            ui.color_picker(&mut state.color);
+            let well = ui.color_picker(&mut state.color);
+            marks.set("color well", well.rect);
             let hex = format!("#{:06X}", state.color.to_hex());
             ui.label(&hex);
-            ui.add(Button::new("Tinted with it").tinted(state.color));
+            let tinted = ui.add(Button::new("Tinted with it").tinted(state.color));
+            marks.set("tinted button", tinted.rect);
         });
     });
 
@@ -70,6 +72,7 @@ pub fn show(state: &mut State, marks: &mut Marks, ui: &mut Ui) {
         let rect = ui.allocate(vec2(ui.available_width().min(420.0), 120.0));
         let id = ui.make_id("context menu card");
         let response = ui.interact(id, rect, Sense::Click);
+        marks.set("context card", rect);
         let other = Color::from_hsv(state.color.to_hsv().0 + 0.12, 0.7, 0.9);
         ui.painter().gradient(rect, 22.0, state.color, other, vec2(0.7, 0.7));
         context_menu(ui.ctx, &response, 200.0, |ui| {

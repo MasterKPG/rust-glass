@@ -148,9 +148,17 @@ impl Quality {
 }
 
 /// Frames in a row over the budget before [`Quality::Auto`] steps down.
-const AUTO_OVER: u32 = 3;
+const AUTO_OVER: u32 = 6;
 /// Frames in a row with room to spare before it steps back up.
 const AUTO_UNDER: u32 = 120;
+/// Timed frames after the window was idle that do not count: the GPU is
+/// still clocking up, and a frame that takes twice its time then says
+/// nothing about the content. Without it, nearly every animation that
+/// starts from rest would step down partway through and change the look
+/// of every edge.
+const AUTO_WARM: u32 = 15;
+/// Time between frames after which the GPU is taken to have clocked down.
+const AUTO_IDLE: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// The automatic quality step: follows the GPU time of frames that redraw a
 /// large part of the window.
@@ -159,12 +167,29 @@ struct AutoQuality {
     step: u32,
     over: u32,
     under: u32,
+    /// Timed frames still to be skipped after the window was idle.
+    warm: u32,
+    last: Option<std::time::Instant>,
 }
 
 impl AutoQuality {
+    /// Notes that a frame is drawn at `now`. After a pause the next timed
+    /// frames are left out while the GPU clocks up.
+    fn frame(&mut self, now: std::time::Instant) {
+        if self.last.is_none_or(|t| now.duration_since(t) > AUTO_IDLE) {
+            self.warm = AUTO_WARM;
+            self.over = 0;
+        }
+        self.last = Some(now);
+    }
+
     /// Takes the time of one frame. Returns true when the step changed.
     fn feed(&mut self, ms: f32) -> bool {
         let budget = Quality::AUTO_BUDGET_MS;
+        if self.warm > 0 {
+            self.warm -= 1;
+            return false;
+        }
         if ms > budget {
             self.under = 0;
             self.over += 1;
@@ -1575,6 +1600,7 @@ impl Renderer {
 
     pub fn render(&mut self, data: &DrawData, target: &wgpu::TextureView, w: u32, h: u32) {
         self.set_quality(data.quality);
+        self.auto.frame(std::time::Instant::now());
         self.ensure_targets(w, h);
         let (dev, q) = (self.device.clone(), self.queue.clone());
         let tex = self.targets.as_ref().unwrap().tex;
@@ -2103,13 +2129,16 @@ mod tests {
     fn automatic_quality_steps_down_on_slow_frames_and_back_up_with_room() {
         let mut q = AutoQuality::default();
         let over = Quality::AUTO_BUDGET_MS + 4.0;
-        // One slow frame is not enough.
-        assert!(!q.feed(over) && !q.feed(over));
+        // A few slow frames are not enough.
+        for _ in 1..AUTO_OVER {
+            assert!(!q.feed(over));
+        }
         assert!(q.feed(over));
         assert_eq!(q.step, 1);
         // A frame within the budget restarts the count.
-        q.feed(over);
-        q.feed(over);
+        for _ in 1..AUTO_OVER {
+            q.feed(over);
+        }
         q.feed(Quality::AUTO_BUDGET_MS - 1.0);
         assert!(!q.feed(over));
         // Frames with little room keep the step; plenty of room brings it back.
@@ -2120,6 +2149,25 @@ mod tests {
         let fast = Quality::AUTO_BUDGET_MS * 0.3;
         let ups = (0..AUTO_UNDER).filter(|_| q.feed(fast)).count();
         assert_eq!((ups, q.step), (1, 0));
+    }
+
+    #[test]
+    fn slow_frames_while_the_gpu_wakes_up_keep_full_quality() {
+        // The first frames after a pause take twice as long while the GPU
+        // clocks up. They must not step down, but slow frames after them do.
+        let mut q = AutoQuality::default();
+        let start = std::time::Instant::now();
+        let slow = Quality::AUTO_BUDGET_MS * 1.8;
+        for i in 0..AUTO_WARM {
+            q.frame(start + std::time::Duration::from_millis(16 * i as u64));
+            assert!(!q.feed(slow));
+        }
+        assert_eq!(q.step, 0);
+        let changed = (0..AUTO_OVER).filter(|_| q.feed(slow)).count();
+        assert_eq!((changed, q.step), (1, 1));
+        // A pause starts the warm up again.
+        q.frame(start + std::time::Duration::from_secs(5));
+        assert!(!(0..AUTO_WARM).any(|_| q.feed(slow)));
     }
 
     fn plan(d: &DrawData) -> Plan {
