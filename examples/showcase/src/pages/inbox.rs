@@ -1,7 +1,7 @@
-//! A mail inbox on a phone sized screen: a navigation bar whose title takes
-//! over from the large title as it scrolls away, and a toolbar with a search
-//! field. Laid out like iOS 27 Mail, so `--phone` renders can be laid over
-//! recordings of it.
+//! A mail inbox: a navigation bar whose title takes over from the large
+//! title as it scrolls away, and a toolbar with a search field. It fills the
+//! window, or a phone sized screen with the Phone button. Laid out like iOS 27
+//! Mail, so `--phone` renders can be laid over recordings of it.
 
 use rust_glass::prelude::*;
 use rust_glass::widgets::scroll::set_scroll_offset;
@@ -18,6 +18,8 @@ pub struct State {
     /// Scroll position to jump to before the next frame, for captures.
     pub jump: Option<f32>,
     selected: Option<usize>,
+    /// Shows the inbox on a phone sized screen instead of the whole page.
+    phone_frame: bool,
 }
 
 const MESSAGES: [(&str, &str, &str, &str); 12] = [
@@ -95,18 +97,32 @@ const MESSAGES: [(&str, &str, &str, &str); 12] = [
     ),
 ];
 
+/// The bar of the recordings, for `--phone` renders.
 const TRAILING: [BarItem<'static>; 2] = [BarItem::Text("Select"), BarItem::Icon(Icon::Ellipsis)];
+/// With a button that switches between the whole page and a phone screen.
+const TO_PHONE: [BarItem<'static>; 3] =
+    [BarItem::Text("Phone"), BarItem::Text("Select"), BarItem::Icon(Icon::Ellipsis)];
+const TO_WINDOW: [BarItem<'static>; 3] =
+    [BarItem::Text("Window"), BarItem::Text("Select"), BarItem::Icon(Icon::Ellipsis)];
 const TOOLS: [BarItem<'static>; 3] =
     [BarItem::Icon(Icon::Filter), BarItem::Search("Search"), BarItem::Icon(Icon::Compose)];
 
-/// Draws the inbox in `area`. With `phone`, the screen fills `area` with a
-/// status bar inset; otherwise a phone sized screen sits in the middle.
+/// Draws the inbox in `area`. With `phone`, a phone screen fills `area`
+/// with a status bar inset, as in the recordings.
 pub fn show(state: &mut State, marks: &mut Marks, ctx: &mut Context, area: Rect, phone: bool) {
     let (screen, corner, top_inset) = if phone {
         (area, 0.0, STATUS_BAR)
-    } else {
+    } else if state.phone_frame {
         let height = (area.height() - 28.0).min(SCREEN.y);
         (Rect::from_center_size(area.center(), vec2(SCREEN.x, height)), 44.0, 16.0)
+    } else {
+        // The whole page, like the Player.
+        (Rect { min: vec2(area.min.x, 14.0), max: vec2(area.max.x - 14.0, area.max.y - 14.0) }, 26.0, 16.0)
+    };
+    let trailing: &[BarItem] = match (phone, state.phone_frame) {
+        (true, _) => &TRAILING,
+        (false, false) => &TO_PHONE,
+        (false, true) => &TO_WINDOW,
     };
     let dark = ctx.theme.dark;
     let background = if dark { Color::BLACK } else { Color::WHITE };
@@ -137,16 +153,20 @@ pub fn show(state: &mut State, marks: &mut Marks, ctx: &mut Context, area: Rect,
         .back(true)
         .title("Inbox")
         .subtitle("4 Unread")
-        .trailing(&TRAILING)
+        .trailing(trailing)
         .large_title(large_title)
         .top_inset(top_inset)
         .edge_color(background)
         .screen_corner(corner)
         .show(ctx, screen);
-    if let Some(rect) = bar.item(0) {
+    if !phone && bar.clicked == Some(0) {
+        state.phone_frame = !state.phone_frame;
+    }
+    if let Some(rect) = bar.item(trailing.len() - 2) {
         marks.set("inbox select", rect);
     }
-    let tools = Toolbar::new("inbox", &TOOLS).show(ctx, screen);
+    // On a wide screen the toolbar stays the width of a phone's.
+    let tools = Toolbar::new("inbox", &TOOLS).max_width(560.0).show(ctx, screen);
     if let Some(rect) = tools.item(1) {
         marks.set("inbox search", rect);
     }

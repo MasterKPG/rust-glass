@@ -76,11 +76,11 @@ pub struct TextStyle {
 
 impl TextStyle {
     /// Creates a regular, unwrapped style of `size` points.
-    pub fn new(size: f32) -> Self {
+    pub const fn new(size: f32) -> Self {
         Self { size, weight: Weight::Regular, mono: false, wrap: None, align: TextAlign::Left }
     }
     /// Sets the weight.
-    pub fn weight(mut self, weight: Weight) -> Self {
+    pub const fn weight(mut self, weight: Weight) -> Self {
         self.weight = weight;
         self
     }

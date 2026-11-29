@@ -10,7 +10,6 @@ use crate::geometry::{Rect, Vec2, vec2};
 use crate::icon::Icon;
 use crate::material::{Corner, Glass};
 use crate::paint::Feather;
-use crate::text::{TextStyle, Weight};
 use crate::theme::Surface;
 use crate::ui::{Ui, Widget};
 use crate::widgets::press::PressEffect;
@@ -107,14 +106,15 @@ impl<'a> LargeTitle<'a> {
 
 impl Widget for LargeTitle<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        // 34 point heavy title with its baseline 54 points below the bar
-        // buttons, and a 15 point line 22 points lower.
+        // The title's baseline 54 points below the bar buttons, and the line
+        // below it 22 points lower. Fonts come from the theme's typography.
         let rect = ui.allocate(vec2(ui.available_width(), Self::HEIGHT));
-        let title = ui.layout_text(self.title, &TextStyle::new(34.0).weight(Weight::Heavy));
+        let fonts = ui.ctx.theme.typography;
+        let title = ui.layout_text(self.title, &fonts.large_title);
         let color = ui.surface.text_color();
         ui.painter().text(vec2(rect.min.x, rect.min.y + 54.0 - title.baseline), &title, color);
         if let Some(subtitle) = self.subtitle {
-            let line = ui.layout_text(subtitle, &TextStyle::new(15.0));
+            let line = ui.layout_text(subtitle, &fonts.large_subtitle);
             let color = ui.surface.secondary_color();
             ui.painter().text(vec2(rect.min.x, rect.min.y + 76.0 - line.baseline), &line, color);
         }
@@ -285,7 +285,7 @@ impl<'a> NavigationBar<'a> {
         }
 
         // Trailing items, laid out from the right edge.
-        let label = TextStyle::new(17.0).weight(Weight::Semibold);
+        let label = ctx.theme.typography.bar_label;
         let mut right = screen.max.x - NAV_MARGIN;
         let mut rects = [Rect::NOTHING; MAX_ITEMS];
         for (i, item) in self.trailing.iter().enumerate().rev().take(MAX_ITEMS) {
@@ -308,23 +308,22 @@ impl<'a> NavigationBar<'a> {
         // middle of the buttons, and a 12 point line below it.
         if title > 0.002 && !self.title.is_empty() {
             let center = top + NAV_ITEM * 0.5;
-            let room = Rect { min: vec2(x, top), max: vec2(right, top + NAV_ITEM) };
+            // Room for the blur to spread above and below.
+            let room = Rect { min: vec2(x - 12.0, top - 12.0), max: vec2(right, top + NAV_ITEM + 12.0) };
             let color = ctx.theme.text_color();
             let secondary = Surface::Content { dark: ctx.theme.dark }.secondary_color();
-            let main = ctx.text.layout(self.title, &TextStyle::new(17.0).weight(Weight::Bold));
+            let main = ctx.text.layout(self.title, &ctx.theme.typography.bar_title);
             let baseline = if self.subtitle.is_some() { center - 4.7 } else { center + 6.0 };
             let at = vec2(x, baseline - main.baseline);
             let mut p = ctx.painter(layer, room);
             p.opacity = title;
-            p.text(at, &main, color);
-            p.blur(Rect::from_min_size(at, main.size).expand(4.0), 0.0, 7.0 * (1.0 - title));
+            p.text_blurred(at, &main, color, 6.0 * (1.0 - title));
             if let Some(line) = self.subtitle {
-                let line = ctx.text.layout(line, &TextStyle::new(12.0));
+                let line = ctx.text.layout(line, &ctx.theme.typography.bar_subtitle);
                 let at = vec2(x, baseline + 19.7 - line.baseline);
                 let mut p = ctx.painter(layer, room);
                 p.opacity = second;
-                p.text(at, &line, secondary);
-                p.blur(Rect::from_min_size(at, line.size).expand(4.0), 0.0, 7.0 * (1.0 - second));
+                p.text_blurred(at, &line, secondary, 6.0 * (1.0 - second));
             }
         }
         response
@@ -348,12 +347,19 @@ impl<'a> NavigationBar<'a> {
 pub struct Toolbar<'a> {
     id: Id,
     items: &'a [BarItem<'a>],
+    max_width: f32,
 }
 
 impl<'a> Toolbar<'a> {
     /// Creates a toolbar with `items`, from left to right.
     pub fn new(id: impl std::hash::Hash, items: &'a [BarItem<'a>]) -> Self {
-        Self { id: Id::new(("toolbar", Id::new(id).0)), items }
+        Self { id: Id::new(("toolbar", Id::new(id).0)), items, max_width: f32::INFINITY }
+    }
+    /// Keeps the row at most `width` points wide, centered, so a search
+    /// field does not stretch across a wide window. The default has no limit.
+    pub fn max_width(mut self, width: f32) -> Self {
+        self.max_width = width;
+        self
     }
 
     /// Shows the toolbar along the bottom of `screen`.
@@ -362,7 +368,7 @@ impl<'a> Toolbar<'a> {
         let layer = ctx.layer(id, Order::Bar);
         let top = screen.max.y - TOOL_MARGIN - TOOL_ITEM;
         let mut response = BarResponse::new(top);
-        let label = TextStyle::new(17.0).weight(Weight::Semibold);
+        let label = ctx.theme.typography.bar_label;
         let n = self.items.len().min(MAX_ITEMS);
         let mut widths = [0.0f32; MAX_ITEMS];
         let mut fixed = GAP * n.saturating_sub(1) as f32;
@@ -378,8 +384,9 @@ impl<'a> Toolbar<'a> {
             };
             fixed += widths[i];
         }
-        let room = (screen.width() - TOOL_MARGIN * 2.0 - fixed).max(0.0);
-        let mut x = screen.min.x + TOOL_MARGIN;
+        let span = (screen.width() - TOOL_MARGIN * 2.0).min(self.max_width);
+        let room = (span - fixed).max(0.0);
+        let mut x = screen.center().x - span * 0.5;
         for (i, item) in self.items.iter().take(n).enumerate() {
             let width = if matches!(item, BarItem::Search(_)) { room / flexible as f32 } else { widths[i] };
             let rect = Rect::from_min_size(vec2(x, top), vec2(width, TOOL_ITEM));
@@ -426,7 +433,7 @@ fn bar_button(ctx: &mut Context, layer: usize, id: Id, rect: Rect, item: BarItem
             p.icon_with_stroke(c, size * scale.min(1.0) * k, icon, color, stroke);
         }
         BarItem::Text(t) => {
-            let text = ctx.text.layout(t, &TextStyle::new(17.0).weight(Weight::Semibold));
+            let text = ctx.text.layout(t, &ctx.theme.typography.bar_label);
             ctx.painter(layer, Rect::EVERYTHING).text_centered(
                 Rect::from_center_size(c, text.size),
                 &text,
@@ -442,7 +449,7 @@ fn bar_button(ctx: &mut Context, layer: usize, id: Id, rect: Rect, item: BarItem
             p.icon_with_stroke(vec2(left + 23.0, c.y), size * k, Icon::Search, color, stroke);
             let (size, stroke) = glyph(Icon::Mic);
             p.icon_with_stroke(vec2(press.rect.max.x - 26.0, c.y), size * k, Icon::Mic, color, stroke);
-            let text = ctx.text.layout(hint, &TextStyle::new(17.0).weight(Weight::Medium));
+            let text = ctx.text.layout(hint, &ctx.theme.typography.search_hint);
             let at = vec2(left + 43.0, c.y - text.size.y * 0.5);
             ctx.painter(layer, Rect::EVERYTHING).text(at, &text, faint);
         }

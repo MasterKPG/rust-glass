@@ -248,6 +248,8 @@ pub struct Painter<'a> {
     pub opacity: f32,
     /// Inside [`Context::hidden`](crate::Context::hidden): nothing is painted.
     pub(crate) hidden: bool,
+    /// Blur of the glyphs being drawn, in pixels. Set by `text_blurred`.
+    pub(crate) text_soft: f32,
 }
 
 /// How far the edges of a mask fade out, in points. 0 is a hard edge.
@@ -290,7 +292,7 @@ impl Painter<'_> {
         if self.hidden || (s.color[3] <= 0.0 && s.color2[3] <= 0.0) {
             return;
         }
-        let e = if s.kind == RRECT { s.soft * 2.5 } else { 0.0 } + s.stroke;
+        let e = if s.kind == RRECT || s.kind == GLYPH { s.soft * 2.5 } else { 0.0 } + s.stroke;
         let c = s.clip;
         let (x0, x1) = (s.rect[0].min(s.rect[2]) - e, s.rect[0].max(s.rect[2]) + e);
         let (y0, y1) = (s.rect[1].min(s.rect[3]) - e, s.rect[1].max(s.rect[3]) + e);
@@ -424,6 +426,16 @@ impl Painter<'_> {
         self.text_scaled(position, layout, color, 1.0, position);
     }
 
+    /// Draws text blurred by `radius` points, for text that comes into focus
+    /// or leaves it. Only the text is blurred, not what is behind it, so it
+    /// leaves no blurred box over busy content. A radius below a twentieth of
+    /// a point draws it sharp.
+    pub fn text_blurred(&mut self, position: Vec2, layout: &Rc<TextLayout>, color: Color, radius: f32) {
+        self.text_soft = (radius * self.paint.ppp).max(0.0);
+        self.text_scaled(position, layout, color, 1.0, position);
+        self.text_soft = 0.0;
+    }
+
     /// Draws text scaled around `origin`. It is rasterized close to its final
     /// size, so it stays sharp while a control grows or shrinks.
     pub fn text_scaled(
@@ -473,6 +485,9 @@ impl Painter<'_> {
             s.rect = [min.x, min.y, max.x, max.y];
             s.uv = e.uv;
             s.kind = if e.color { SPRITE } else { GLYPH };
+            if !e.color && self.text_soft > 0.05 * self.paint.ppp {
+                s.soft = self.text_soft;
+            }
             self.push(s, ANY_IMAGE);
         }
     }

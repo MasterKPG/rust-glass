@@ -2,6 +2,7 @@
 
 use crate::color::Color;
 use crate::material::Material;
+use crate::text::{TextStyle, Weight};
 
 /// Appearance and accessibility settings. Change them through
 /// [`Context::theme`](crate::Context::theme) at any time.
@@ -49,6 +50,46 @@ pub struct Theme {
     pub caption_size: f32,
     /// Font size of headings.
     pub title_size: f32,
+    /// Fonts of large titles and bars.
+    pub typography: Typography,
+}
+
+/// Fonts of large titles and bars. Sizes and places follow iOS 27; the
+/// weights are yours to choose. The defaults were measured on an iPhone with
+/// Bold Text turned on, so they are about one step heavier than iOS without
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Typography {
+    /// The [`LargeTitle`](crate::prelude::LargeTitle).
+    pub large_title: TextStyle,
+    /// The line below a large title.
+    pub large_subtitle: TextStyle,
+    /// The title in a navigation bar.
+    pub bar_title: TextStyle,
+    /// The line below the title in a navigation bar.
+    pub bar_subtitle: TextStyle,
+    /// Text on bar buttons.
+    pub bar_label: TextStyle,
+    /// The hint in a search field on a bar.
+    pub search_hint: TextStyle,
+}
+
+impl Typography {
+    /// The weights measured on iOS 27 with Bold Text on.
+    pub const DEFAULT: Typography = Typography {
+        large_title: TextStyle::new(34.0).weight(Weight::Heavy),
+        large_subtitle: TextStyle::new(15.0),
+        bar_title: TextStyle::new(17.0).weight(Weight::Bold),
+        bar_subtitle: TextStyle::new(12.0),
+        bar_label: TextStyle::new(17.0).weight(Weight::Semibold),
+        search_hint: TextStyle::new(17.0).weight(Weight::Medium),
+    };
+}
+
+impl Default for Typography {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 impl Default for Theme {
@@ -72,6 +113,7 @@ impl Default for Theme {
             body_size: 14.0,
             caption_size: 12.0,
             title_size: 24.0,
+            typography: Typography::DEFAULT,
         }
     }
 }

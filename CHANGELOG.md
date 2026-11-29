@@ -7,6 +7,10 @@ All notable changes are listed here. Format: Keep a Changelog.
 ### Added
 - `NavigationBar`, `LargeTitle`, `Toolbar` and `BarItem`, measured frame by frame on iOS 27 Mail recorded at 3x. The navigation bar has a round back button, 44 point glass buttons 16 points from the edges and 11 apart, and a title that blurs in once the large title scrolls under the bar buttons, its second line a few frames behind. A frosted scroll edge in the color of the content fades in over what scrolls beneath and ends in a straight line 10 points below the buttons. The toolbar lays out 48 point glass, 28 points from the sides and bottom, with a search field that takes the room left over.
 - `Weight::Heavy`, used by large titles.
+- `Theme::typography` and `Typography`: the fonts of large titles and bars. Sizes and places follow iOS 27, the weights are the app's choice. The defaults were measured on an iPhone with Bold Text on, so they are about one step heavier than iOS without it.
+- `Painter::text_blurred` blurs only the text, in the shader, so text coming into focus leaves no blurred box over the content behind it.
+- `Toolbar::max_width` keeps a toolbar the width of a phone's in a wide window.
+- The Inbox page fills the window like the Player; its Phone button shows it on a phone sized screen instead.
 - `TextLayout::baseline`, the distance from the top of a layout to the baseline of its first line.
 - `Painter::icon_with_stroke` draws an icon with thicker or thinner lines; `Icon::STROKE` is the regular width. Filled parts grow with the lines.
 - `Icon::Mic`, `Icon::Filter` and `Icon::Compose`.
@@ -40,6 +44,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 - Breaking: `Corner` has a new variant, `Corner::Exact`, so a `match` on it needs an arm for it.
 
 ### Fixed
+- The title of a navigation bar no longer leaves blurred boxes over the list while it comes in or leaves. It blurred everything behind it in a rectangle; now only the letters are blurred.
 - A popup no longer leaves the control without glass for a frame when it hands the glass back.
 - A right click elsewhere on the target of an open context menu no longer moves the open menu there in one jump. The open menu closes where it is and a new one grows at the new place.
 

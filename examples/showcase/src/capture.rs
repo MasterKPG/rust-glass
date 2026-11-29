@@ -664,6 +664,18 @@ pub fn phone(dir: &str) -> Result<(), String> {
             rig.save(&format!("{dir}/inbox-{name}-{offset:03}.png"))?;
         }
     }
+    // The same page across a desktop window, at rest, while the bar title
+    // comes in, and scrolled.
+    let mut window = Rig::new(1770, 1170, 1.5)?;
+    window.app.appearance = 1;
+    window.open(Page::Inbox, DUNES);
+    window.save(&format!("{dir}/window-rest.png"))?;
+    window.app.pages.inbox.jump = Some(160.0);
+    window.wait(9);
+    window.save(&format!("{dir}/window-coming.png"))?;
+    window.settle(1.0);
+    window.save(&format!("{dir}/window-scrolled.png"))?;
+
     let args: Vec<String> = std::env::args().collect();
     let Some(file) = args.iter().position(|a| a == "--offsets").and_then(|i| args.get(i + 1)) else {
         return Ok(());

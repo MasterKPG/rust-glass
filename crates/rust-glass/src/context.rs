@@ -815,6 +815,7 @@ impl Context {
             mask: 0,
             opacity: 1.0,
             hidden: self.hidden > 0,
+            text_soft: 0.0,
         }
     }
 

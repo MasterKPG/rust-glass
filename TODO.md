@@ -17,9 +17,11 @@ Batch 1 has Mail (light and dark), Music (one at 240 fps), Calendar, Maps, Photo
 - [ ] Glass that merges and splits (Photos search circle, Safari bar)
 - [ ] Check `CLEAR` and `THICK` against the footage: clear glass over photos, menus and sheets
 - [ ] Large title stretch when the list is pulled down past the top
+- [x] Bar title blurs only its letters (`Painter::text_blurred`), fonts in `Theme::typography`, Inbox page across the window with a Phone button
 - [ ] Batch 2 recordings: pickers, page control, swipe actions, palette menus, slider ticks, badges, iPad sidebar
 
 ## Next
+- [ ] Web build of the showcase on a static page (GitHub Pages). Checked 2026-11-29: Topcoat renders on a server with no static export and no wasm, so it cannot host it. wgpu runs on wasm32 through WebGPU (WebGL2 with the `webgl` feature) and winit draws into a canvas. To do in rust-glass: async adapter and device setup instead of `pollster`, `web-time` instead of `std::time::Instant`, no clipboard, trace file or AccessKit adapter on the web, a bundled font since the browser has no system fonts, then a wasm-bindgen build with an `index.html`
 - [ ] Try the accessibility tree with VoiceOver on macOS (needs a Mac)
 - [ ] Try the accessibility tree with Orca on Linux (needs a Linux desktop)
 - [ ] Touch gestures with momentum
