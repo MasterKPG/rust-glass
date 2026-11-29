@@ -23,6 +23,8 @@ pub struct TextEdit<'a> {
     rows: usize,
     width: Option<f32>,
     clear_button: bool,
+    frame: bool,
+    style: Option<TextStyle>,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -139,7 +141,28 @@ fn next_word(s: &str, i: usize) -> usize {
 impl<'a> TextEdit<'a> {
     /// Creates a one line field that edits `text`.
     pub fn new(text: &'a mut String) -> Self {
-        Self { text, hint: "", icon: None, password: false, rows: 1, width: None, clear_button: false }
+        Self {
+            text,
+            hint: "",
+            icon: None,
+            password: false,
+            rows: 1,
+            width: None,
+            clear_button: false,
+            frame: true,
+            style: None,
+        }
+    }
+    /// Draws only the text, hint and caret: no box, padding or focus ring.
+    /// For a field inside glass of your own, such as a search field on a bar.
+    pub fn frameless(mut self) -> Self {
+        self.frame = false;
+        self
+    }
+    /// Sets the font. The default is the theme's body size.
+    pub fn style(mut self, style: TextStyle) -> Self {
+        self.style = Some(style);
+        self
     }
     /// Shows `hint` while the field is empty.
     pub fn hint(mut self, hint: &'a str) -> Self {
@@ -178,7 +201,8 @@ impl<'a> TextEdit<'a> {
 impl Widget for TextEdit<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let multi = self.rows > 1;
-        let font = ui.ctx.theme.body_size;
+        let base = self.style.unwrap_or(TextStyle::new(ui.ctx.theme.body_size));
+        let font = base.size;
         let line = (font * 1.28).ceil();
         let h = if multi { line * self.rows as f32 + 22.0 } else { ui.ctx.theme.control_height };
         let w = self.width.unwrap_or_else(|| ui.available_width().clamp(80.0, 420.0));
@@ -196,18 +220,19 @@ impl Widget for TextEdit<'_> {
             ui.ctx.cursor = Cursor::Text;
         }
         let corner = if multi { Corner::Radius(16.0) } else { Corner::Capsule };
-        let mut left = 14.0;
+        let pad = if self.frame { 14.0 } else { 0.0 };
+        let mut left = pad;
         if self.icon.is_some() {
             left += 22.0;
         }
         let show_clear = self.clear_button && !self.text.is_empty();
-        let right = if show_clear { 34.0 } else { 14.0 };
+        let right = if show_clear { pad + 20.0 } else { pad };
         let top = if multi { 11.0 } else { (h - line) * 0.5 };
         let inner = Rect {
             min: r.rect.min + vec2(left, top),
             max: r.rect.max - vec2(right, if multi { 11.0 } else { 0.0 }),
         };
-        let mut st = TextStyle::new(font);
+        let mut st = TextStyle { wrap: None, ..base };
         if multi {
             st = st.wrap(inner.width());
         }
@@ -396,10 +421,11 @@ impl Widget for TextEdit<'_> {
         let hov = ui.ctx.animate_bool(id.with("h"), r.hovered, Tuning::SNAP);
         let accent = ui.ctx.theme.accent;
         let mut s = ui.surface;
-        if ui.surface.is_glass() {
+        // A frameless field draws no box: the glass around it is the caller's.
+        if self.frame && ui.surface.is_glass() {
             let c = s.fill_color();
             ui.painter().fill(r.rect, corner, c.fade(1.0 + 0.4 * hov));
-        } else {
+        } else if self.frame {
             let mut m = ui.ctx.theme.regular;
             m.blur = m.blur.max(4.0);
             let mut g = Glass::new(r.rect, corner, m);
@@ -477,7 +503,7 @@ impl Widget for TextEdit<'_> {
             p.fill(cr.shrink(1.5), Corner::Capsule, bg);
             p.icon(c, 12.0, Icon::Close, fg);
         }
-        if f > 0.01 {
+        if f > 0.01 && self.frame {
             ui.painter().stroke(r.rect.expand(2.0), corner, 2.0, accent.alpha(0.55 * f.clamp(0.0, 1.0)));
         }
         let role = if self.password {

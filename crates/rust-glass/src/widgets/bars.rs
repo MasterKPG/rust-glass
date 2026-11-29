@@ -8,11 +8,13 @@ use crate::color::Color;
 use crate::context::{Context, Cursor, Id, Order, Response, Sense};
 use crate::geometry::{Rect, Vec2, vec2};
 use crate::icon::Icon;
+use crate::input::Key;
 use crate::material::{Corner, Glass};
 use crate::paint::Feather;
 use crate::theme::Surface;
 use crate::ui::{Ui, Widget};
 use crate::widgets::press::PressEffect;
+use crate::widgets::text_edit::TextEdit;
 
 /// Height of the glass buttons in a navigation bar.
 const NAV_ITEM: f32 = 44.0;
@@ -51,13 +53,22 @@ pub struct BarResponse {
     /// Bottom of the bar's scroll edge, or top of a toolbar. Content behind it
     /// is covered.
     pub edge: f32,
+    /// The toolbar's search is open: show results in place of the content.
+    pub searching: bool,
     rects: [Rect; MAX_ITEMS],
     count: usize,
 }
 
 impl BarResponse {
     fn new(edge: f32) -> Self {
-        Self { back: false, clicked: None, edge, rects: [Rect::NOTHING; MAX_ITEMS], count: 0 }
+        Self {
+            back: false,
+            clicked: None,
+            edge,
+            searching: false,
+            rects: [Rect::NOTHING; MAX_ITEMS],
+            count: 0,
+        }
     }
     fn push(&mut self, rect: Rect) {
         if self.count < MAX_ITEMS {
@@ -279,7 +290,16 @@ impl<'a> NavigationBar<'a> {
         let mut x = screen.min.x + NAV_MARGIN;
         if self.back {
             let rect = Rect::from_min_size(vec2(x, top), Vec2::splat(NAV_ITEM));
-            let r = bar_button(ctx, layer, id.with("back"), rect, BarItem::Icon(Icon::ChevronLeft), 1.0);
+            let (r, _) = bar_button(
+                ctx,
+                layer,
+                id.with("back"),
+                rect,
+                BarItem::Icon(Icon::ChevronLeft),
+                1.0,
+                1.0,
+                true,
+            );
             response.back = r.clicked();
             x = rect.max.x + 12.0;
         }
@@ -297,7 +317,7 @@ impl<'a> NavigationBar<'a> {
             right -= width + GAP;
         }
         for (i, item) in self.trailing.iter().enumerate().take(MAX_ITEMS) {
-            let r = bar_button(ctx, layer, id.with(("item", i)), rects[i], *item, 1.0);
+            let (r, _) = bar_button(ctx, layer, id.with(("item", i)), rects[i], *item, 1.0, 1.0, true);
             if r.clicked() {
                 response.clicked = Some(i);
             }
@@ -348,17 +368,35 @@ pub struct Toolbar<'a> {
     id: Id,
     items: &'a [BarItem<'a>],
     max_width: f32,
+    query: Option<&'a mut String>,
+}
+
+/// Whether a toolbar's search is open.
+#[derive(Clone, Copy, Default)]
+struct Search {
+    open: bool,
+    /// The field takes the keyboard focus in the next frame it is shown.
+    focus: bool,
 }
 
 impl<'a> Toolbar<'a> {
     /// Creates a toolbar with `items`, from left to right.
     pub fn new(id: impl std::hash::Hash, items: &'a [BarItem<'a>]) -> Self {
-        Self { id: Id::new(("toolbar", Id::new(id).0)), items, max_width: f32::INFINITY }
+        Self { id: Id::new(("toolbar", Id::new(id).0)), items, max_width: f32::INFINITY, query: None }
     }
     /// Keeps the row at most `width` points wide, centered, so a search
     /// field does not stretch across a wide window. The default has no limit.
     pub fn max_width(mut self, width: f32) -> Self {
         self.max_width = width;
+        self
+    }
+    /// Makes the [`BarItem::Search`] item a working search field that edits
+    /// `query`. A click opens it: the other items fade out, the field
+    /// stretches across the bar and takes the keyboard, and a round close
+    /// button appears at the end. The close button or Escape closes it and
+    /// clears `query`. [`BarResponse::searching`] tells you to show results.
+    pub fn search(mut self, query: &'a mut String) -> Self {
+        self.query = Some(query);
         self
     }
 
@@ -386,25 +424,125 @@ impl<'a> Toolbar<'a> {
         }
         let span = (screen.width() - TOOL_MARGIN * 2.0).min(self.max_width);
         let room = (span - fixed).max(0.0);
-        let mut x = screen.center().x - span * 0.5;
-        for (i, item) in self.items.iter().take(n).enumerate() {
-            let width = if matches!(item, BarItem::Search(_)) { room / flexible as f32 } else { widths[i] };
-            let rect = Rect::from_min_size(vec2(x, top), vec2(width, TOOL_ITEM));
-            let r = bar_button(ctx, layer, id.with(("item", i)), rect, *item, TOOL_ITEM / NAV_ITEM);
-            if r.clicked() {
-                response.clicked = Some(i);
-            }
-            response.push(rect);
-            x += width + GAP;
+        let left = screen.center().x - span * 0.5;
+
+        // An open search takes the whole row but a round close button at
+        // the end, as in iOS 27 Mail.
+        let mut state: Search = ctx.get(id.with("search"));
+        let searchable = self.query.is_some();
+        if !searchable {
+            state.open = false;
         }
+        let mut closed = false;
+        if state.open && ctx.input.take_key(Key::Escape) {
+            state.open = false;
+            closed = true;
+        }
+        let open = ctx.animate_bool(id.with("open"), state.open, Tuning::new(0.32, 0.86));
+        let fade = ctx.animate_bool(id.with("fade"), state.open, Tuning::new(0.1, 1.0));
+        let wide = Rect::from_min_size(vec2(left, top), vec2(span - TOOL_ITEM - GAP, TOOL_ITEM));
+
+        let mut x = left;
+        let mut field = None;
+        for (i, item) in self.items.iter().take(n).enumerate() {
+            let search = searchable && matches!(item, BarItem::Search(_));
+            let width = if matches!(item, BarItem::Search(_)) { room / flexible as f32 } else { widths[i] };
+            let rest = Rect::from_min_size(vec2(x, top), vec2(width, TOOL_ITEM));
+            x += width + GAP;
+            response.push(rest);
+            let moving = open > 0.001 || fade > 0.001;
+            let (rect, alpha) = match (search, moving) {
+                (true, true) => (lerp_rect(rest, wide, open), 1.0),
+                (false, true) => (rest, 1.0 - fade),
+                _ => (rest, 1.0),
+            };
+            if alpha <= 0.001 {
+                continue;
+            }
+            let hint = !(search && state.open);
+            let scale = TOOL_ITEM / NAV_ITEM;
+            let (r, surface) = bar_button(ctx, layer, id.with(("item", i)), rect, *item, scale, alpha, hint);
+            if search && state.open {
+                field = Some((rect, surface));
+            }
+            if r.clicked() && !state.open {
+                response.clicked = Some(i);
+                if search {
+                    state = Search { open: true, focus: true };
+                }
+            }
+        }
+
+        if let Some(query) = self.query {
+            if let Some((rect, surface)) = field {
+                // The text sits where the hint was, up to the microphone.
+                let room = Rect {
+                    min: vec2(rect.min.x + 43.0, rect.min.y),
+                    max: vec2(rect.max.x - 48.0, rect.max.y),
+                };
+                let height = ctx.theme.control_height;
+                let room = Rect::from_center_size(room.center(), vec2(room.width().max(1.0), height));
+                let hint = self.items.iter().find_map(|i| match i {
+                    BarItem::Search(h) => Some(*h),
+                    _ => None,
+                });
+                let mut ui = Ui::new(ctx, layer, id.with("field"), room);
+                ui.surface = surface;
+                let style = ui.ctx.theme.typography.search_hint;
+                let edit = TextEdit::new(query)
+                    .hint(hint.unwrap_or(""))
+                    .frameless()
+                    .style(style)
+                    .width(room.width());
+                let r = ui.add(edit);
+                if state.focus {
+                    ui.ctx.set_focus(Some(r.id));
+                    state.focus = false;
+                }
+            }
+            if open > 0.001 || state.open {
+                let rect = Rect::from_min_size(vec2(left + span - TOOL_ITEM, top), Vec2::splat(TOOL_ITEM));
+                let rect = Rect::from_center_size(rect.center(), rect.size() * (0.7 + 0.3 * open.min(1.0)));
+                let close = BarItem::Icon(Icon::Close);
+                let (r, _) =
+                    bar_button(ctx, layer, id.with("close"), rect, close, TOOL_ITEM / NAV_ITEM, fade, true);
+                if r.clicked() && state.open {
+                    state.open = false;
+                    closed = true;
+                }
+            }
+            if closed {
+                query.clear();
+                ctx.set_focus(None);
+            }
+        }
+        ctx.set(id.with("search"), state);
+        response.searching = state.open;
         response
     }
 }
 
-/// One piece of glass in a bar. `scale` grows the icons with the item.
-fn bar_button(ctx: &mut Context, layer: usize, id: Id, rect: Rect, item: BarItem, scale: f32) -> Response {
+fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
+    Rect { min: a.min.lerp(b.min, t), max: a.max.lerp(b.max, t) }
+}
+
+/// One piece of glass in a bar. `scale` grows the icons with the item,
+/// `alpha` fades it, and `hint` draws the hint of a search field; leave it
+/// out when a text field draws the text.
+#[allow(clippy::too_many_arguments)]
+fn bar_button(
+    ctx: &mut Context,
+    layer: usize,
+    id: Id,
+    rect: Rect,
+    item: BarItem,
+    scale: f32,
+    alpha: f32,
+    hint: bool,
+) -> (Response, Surface) {
     let rect = rect.snap(ctx.pixels_per_point);
-    let r = ctx.interact(id, rect, Rect::EVERYTHING, layer, Sense::Click);
+    let sense = if alpha > 0.5 { Sense::Click } else { Sense::Hover };
+    let r = ctx.interact(id, rect, Rect::EVERYTHING, layer, sense);
     let name = match item {
         BarItem::Icon(icon) => icon.name(),
         BarItem::Text(t) | BarItem::Search(t) => t,
@@ -414,7 +552,7 @@ fn bar_button(ctx: &mut Context, layer: usize, id: Id, rect: Rect, item: BarItem
         n.label(name);
     }
     ctx.focusable(id);
-    if r.hovered {
+    if r.hovered && alpha > 0.5 {
         ctx.cursor = Cursor::Pointer;
     }
     let press = PressEffect::update(ctx, &r, 1.0);
@@ -426,6 +564,7 @@ fn bar_button(ctx: &mut Context, layer: usize, id: Id, rect: Rect, item: BarItem
     let c = press.rect.center();
     let k = press.scale;
     let mut p = ctx.painter(layer, Rect::EVERYTHING);
+    p.opacity = alpha;
     p.glass(&glass);
     match item {
         BarItem::Icon(icon) => {
@@ -434,14 +573,11 @@ fn bar_button(ctx: &mut Context, layer: usize, id: Id, rect: Rect, item: BarItem
         }
         BarItem::Text(t) => {
             let text = ctx.text.layout(t, &ctx.theme.typography.bar_label);
-            ctx.painter(layer, Rect::EVERYTHING).text_centered(
-                Rect::from_center_size(c, text.size),
-                &text,
-                color,
-                k,
-            );
+            let mut p = ctx.painter(layer, Rect::EVERYTHING);
+            p.opacity = alpha;
+            p.text_centered(Rect::from_center_size(c, text.size), &text, color, k);
         }
-        BarItem::Search(hint) => {
+        BarItem::Search(words) => {
             // Measured: the glass 23 points in from the left, the hint from
             // 43, the microphone 26 points in from the right.
             let left = press.rect.min.x;
@@ -449,21 +585,20 @@ fn bar_button(ctx: &mut Context, layer: usize, id: Id, rect: Rect, item: BarItem
             p.icon_with_stroke(vec2(left + 23.0, c.y), size * k, Icon::Search, color, stroke);
             let (size, stroke) = glyph(Icon::Mic);
             p.icon_with_stroke(vec2(press.rect.max.x - 26.0, c.y), size * k, Icon::Mic, color, stroke);
-            let text = ctx.text.layout(hint, &ctx.theme.typography.search_hint);
-            let at = vec2(left + 43.0, c.y - text.size.y * 0.5);
-            ctx.painter(layer, Rect::EVERYTHING).text(at, &text, faint);
+            if hint {
+                let text = ctx.text.layout(words, &ctx.theme.typography.search_hint);
+                let at = vec2(left + 43.0, c.y - text.size.y * 0.5);
+                let mut p = ctx.painter(layer, Rect::EVERYTHING);
+                p.opacity = alpha;
+                p.text(at, &text, faint);
+            }
         }
     }
     if ctx.shows_focus(id) {
-        let accent = ctx.theme.accent;
-        ctx.painter(layer, Rect::EVERYTHING).stroke(
-            rect.expand(3.5),
-            Corner::Capsule,
-            2.5,
-            accent.alpha(0.85),
-        );
+        let ring = ctx.theme.accent.alpha(0.85 * alpha);
+        ctx.painter(layer, Rect::EVERYTHING).stroke(rect.expand(3.5), Corner::Capsule, 2.5, ring);
     }
-    r
+    (r, surface)
 }
 
 /// Size and line width of an icon in a bar. Bar icons are bold: lines about

@@ -9,6 +9,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `Weight::Heavy`, used by large titles.
 - `Theme::typography` and `Typography`: the fonts of large titles and bars. Sizes and places follow iOS 27, the weights are the app's choice. The defaults were measured on an iPhone with Bold Text on, so they are about one step heavier than iOS without it.
 - `Painter::text_blurred` blurs only the text, in the shader, so text coming into focus leaves no blurred box over the content behind it.
+- `Toolbar::search` makes the search field of a toolbar work: a click opens it, the other items fade out, the field stretches across the bar and takes the keyboard, and a round close button grows at the end, as in iOS 27 Mail. The close button or Escape closes it and clears the text. `BarResponse::searching` says when to show results. On a phone iOS also lifts the row above the keyboard; rust-glass targets desktops and the browser for now, so the field opens in place.
+- `TextEdit::frameless` draws a field without its box, padding or focus ring, for text inside glass of your own, and `TextEdit::style` sets its font.
 - `Toolbar::max_width` keeps a toolbar the width of a phone's in a wide window.
 - The Inbox page fills the window like the Player; its Phone button shows it on a phone sized screen instead.
 - `TextLayout::baseline`, the distance from the top of a layout to the baseline of its first line.

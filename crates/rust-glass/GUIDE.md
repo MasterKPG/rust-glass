@@ -393,7 +393,7 @@ A `Response` tells what happened: `clicked()`, `changed()`, `hovered()`, and fie
 
 ## Bars
 
-`NavigationBar` sits at the top of a screen with a round back button, buttons at the trailing edge and a title. Put a `LargeTitle` first in the scroll area below it and pass its rectangle on: the bar shows its own title once the large title has scrolled under the bar buttons, and a frosted scroll edge in the color of your content covers what scrolls beneath it. `Toolbar` puts round buttons, capsules and a search field along the bottom, each its own piece of glass. Both are measured on iOS 27 Mail. Draw them after the content. In a wide window, `Toolbar::max_width` keeps the row centered at the width you give.
+`NavigationBar` sits at the top of a screen with a round back button, buttons at the trailing edge and a title. Put a `LargeTitle` first in the scroll area below it and pass its rectangle on: the bar shows its own title once the large title has scrolled under the bar buttons, and a frosted scroll edge in the color of your content covers what scrolls beneath it. `Toolbar` puts round buttons, capsules and a search field along the bottom, each its own piece of glass. Both are measured on iOS 27 Mail. Draw them after the content. In a wide window, `Toolbar::max_width` keeps the row centered at the width you give. `Toolbar::search(&mut query)` turns the search item into a field that opens across the bar with a close button, as in iOS 27 Mail; while `BarResponse::searching` is true, show results instead of your content.
 
 The fonts of large titles and bars come from `ctx.theme.typography`. Sizes follow iOS; choose the weights for your app, for example `ctx.theme.typography.large_title = TextStyle::new(34.0).weight(Weight::Bold)`. The defaults are a step heavier, as measured on a phone with Bold Text on.
 
@@ -418,8 +418,8 @@ fn inbox(ctx: &mut Context, screen: Rect) {
         // Select was clicked.
     }
     let tools = Toolbar::new("inbox", &TOOLS).show(ctx, screen);
-    if tools.clicked == Some(1) {
-        // Open the search.
+    if tools.clicked == Some(0) {
+        // Filter.
     }
 }
 ```

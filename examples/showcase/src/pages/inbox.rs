@@ -20,6 +20,11 @@ pub struct State {
     selected: Option<usize>,
     /// Shows the inbox on a phone sized screen instead of the whole page.
     phone_frame: bool,
+    /// Text in the search field.
+    query: String,
+    /// The search was open in the last frame. The toolbar is drawn after
+    /// the list, so the list follows it a frame later.
+    searching: bool,
 }
 
 const MESSAGES: [(&str, &str, &str, &str); 12] = [
@@ -141,8 +146,16 @@ pub fn show(state: &mut State, marks: &mut Marks, ctx: &mut Context, area: Rect,
                 ui.padded(vec2(16.0, 0.0), |ui| {
                     large_title = ui.add(LargeTitle::new("Inbox").subtitle("All Inboxes · 4 Unread")).rect;
                 });
+                // While searching, only the messages that match, and none
+                // before anything is typed, as in Mail.
+                let query = state.query.to_lowercase();
                 for (i, message) in MESSAGES.iter().enumerate() {
-                    row(ui, state, i, *message);
+                    let (sender, _, subject, preview) = *message;
+                    let matches =
+                        [sender, subject, preview].iter().any(|t| t.to_lowercase().contains(&query));
+                    if !state.searching || (!query.is_empty() && matches) {
+                        row(ui, state, i, *message);
+                    }
                 }
             });
         });
@@ -166,7 +179,8 @@ pub fn show(state: &mut State, marks: &mut Marks, ctx: &mut Context, area: Rect,
         marks.set("inbox select", rect);
     }
     // On a wide screen the toolbar stays the width of a phone's.
-    let tools = Toolbar::new("inbox", &TOOLS).max_width(560.0).show(ctx, screen);
+    let tools = Toolbar::new("inbox", &TOOLS).max_width(560.0).search(&mut state.query).show(ctx, screen);
+    state.searching = tools.searching;
     if let Some(rect) = tools.item(1) {
         marks.set("inbox search", rect);
     }

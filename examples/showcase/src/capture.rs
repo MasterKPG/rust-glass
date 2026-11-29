@@ -675,6 +675,23 @@ pub fn phone(dir: &str) -> Result<(), String> {
     window.save(&format!("{dir}/window-coming.png"))?;
     window.settle(1.0);
     window.save(&format!("{dir}/window-scrolled.png"))?;
+    // The search field opens, frame by frame, and finds a message.
+    window.app.pages.inbox.jump = Some(0.0);
+    window.settle(1.0);
+    let search = window.mark("inbox search");
+    window.click(search);
+    for i in 0..12 {
+        window.step(&[]);
+        if i % 3 == 2 {
+            window.save(&format!("{dir}/window-search-{i:02}.png"))?;
+        }
+    }
+    window.step(&[Event::Text("rail".into())]);
+    window.settle(1.0);
+    window.save(&format!("{dir}/window-search-typed.png"))?;
+    window.step(&[Event::Key(Key::Escape)]);
+    window.settle(1.0);
+    window.save(&format!("{dir}/window-search-closed.png"))?;
 
     let args: Vec<String> = std::env::args().collect();
     let Some(file) = args.iter().position(|a| a == "--offsets").and_then(|i| args.get(i + 1)) else {

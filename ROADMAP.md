@@ -55,7 +55,7 @@ Goal: tune the look in a window and take it into code.
 Goal: usable outside its own window.
 - Renderer usable inside an existing wgpu app
 - egui integration with the same look (below)
-- Web build through WebGPU
+- Web build through WebGPU (WebGL2 as a fallback), and the showcase on a static page on GitHub Pages so people can try it in the browser. Topcoat does not fit: it renders on a server and ships no wasm. The work is in rust-glass itself: async GPU setup, a clock that works in the browser, no clipboard, trace file or AccessKit adapter on the web, and a bundled font
 - Touch gestures with momentum, and tilt from device sensors
 - Screen readers checked with VoiceOver and Orca
 
@@ -63,6 +63,13 @@ Goal: usable outside its own window.
 Goal: the first stable version, with an API that keeps working across minor releases.
 - A stable public API, with breaking changes only in major versions
 - Open contributions: a CONTRIBUTING guide, issue and pull request templates, and review of outside pull requests
+
+### v2.0: Phones and tablets
+Goal: apps on iOS and Android, once the desktop and web versions are steady. Until then rust-glass targets desktops and the browser; taps work, but nothing else is made for phones.
+- Android entry point and iOS packaging, and the drawing surface dropped and rebuilt when the app is suspended and resumed
+- Touch scrolling with momentum, and gestures
+- Safe areas and the status bar
+- The on-screen keyboard: bars and search fields that ride up with it, as in iOS 27 Mail
 
 ## egui integration
 egui draws everything in one render pass. Glass has to sample what is already drawn below it, so glass widgets cannot simply be dropped into that pass. The plan keeps egui for layout, input and its own widgets, and lets rust-glass render the frame:

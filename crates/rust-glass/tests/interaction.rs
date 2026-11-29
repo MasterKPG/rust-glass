@@ -872,3 +872,28 @@ fn bars_follow_the_measured_layout() {
     });
     assert_eq!(clicked, Some(1));
 }
+
+#[test]
+fn toolbar_search_opens_edits_and_closes() {
+    let screen = Rect::from_min_size(Vec2::ZERO, vec2(393.0, 600.0));
+    let items = [BarItem::Icon(Icon::Filter), BarItem::Search("Search"), BarItem::Icon(Icon::Compose)];
+    let mut rig = Rig::new();
+    let query = std::cell::RefCell::new(String::new());
+    let last = Cell::new(None::<BarResponse>);
+    let mut draw = |ctx: &mut Context| {
+        last.set(Some(Toolbar::new("tools", &items).search(&mut query.borrow_mut()).show(ctx, screen)));
+    };
+    rig.idle(2, &mut draw);
+    let search = last.get().unwrap().item(1).unwrap();
+    rig.click(search.center(), &mut draw);
+    rig.idle(40, &mut draw);
+    assert!(last.get().unwrap().searching);
+    rig.frame(&[Event::Text("rail".into())], &mut draw);
+    assert_eq!(*query.borrow(), "rail");
+    // The close button sits at the end of the row, where compose was.
+    let close = vec2(393.0 - 28.0 - 24.0, 600.0 - 28.0 - 24.0);
+    rig.click(close, &mut draw);
+    rig.idle(40, &mut draw);
+    assert!(!last.get().unwrap().searching);
+    assert!(query.borrow().is_empty());
+}

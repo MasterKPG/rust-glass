@@ -8,7 +8,7 @@ Short-term work. The long-term plan is in [ROADMAP.md](ROADMAP.md).
 Batch 1 has Mail (light and dark), Music (one at 240 fps), Calendar, Maps, Photos (viewer, favorites, collections) and Safari. Render with `--phone DIR`, track the scroll of a recording with frame matching, and replay it with `--offsets FILE` to compare frame by frame.
 - [x] Navigation bar with large title, scroll edge and title handover; toolbar with round buttons and a search field (Mail)
 - [x] iOS 27 look of regular glass: no drop shadow, dark line on the side edges, lighter dark glass
-- [ ] Search field in the toolbar that expands with a cancel button while the other items leave (Mail, Photos)
+- [x] Search field in the toolbar that opens in place with a close button (Mail, light clip at 20.0 s). Riding up with the on-screen keyboard is left for phones (v2.0)
 - [ ] Toolbar groups: several items on one piece of glass (Photos viewer: heart, info and adjust)
 - [ ] Tab bar with the search tab and the mini player as bottom accessory; check minimize on scroll in the 240 fps Music clip
 - [ ] Sheets that grow out of their button (Mail compose, Calendar +) and detents (Maps)
