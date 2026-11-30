@@ -162,7 +162,9 @@ impl<'a> SettingsRow<'a> {
         if prev.is_none() {
             ui.ctx.request_relayout();
         }
-        let tw = prev.map_or(0.0, |w| w.0);
+        // The first frame offers the whole free width, so a control that fits
+        // itself to the space it gets takes its full size.
+        let tw = prev.map_or(r.max.x - left, |w| w.0);
         let tr = Rect { min: vec2((r.max.x - tw).max(left), r.min.y), max: r.max };
         let from = ui.ctx.access_nodes().len();
         let (_, used) = ui.row_sized(id, tr, trailing);

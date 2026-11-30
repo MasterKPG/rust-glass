@@ -7,11 +7,9 @@ use std::hash::Hash;
 use crate::animation::{POINTS, Spring, SpringRect, Tuning};
 use crate::context::{Cursor, Id, Order, Response, Sense};
 use crate::geometry::{Rect, Vec2, smoothstep, vec2};
+use crate::input::SLOP;
 use crate::material::{Corner, Glass};
 use crate::ui::Ui;
-
-/// Movement in points before a press turns into a drag.
-const SLOP: f32 = 6.0;
 
 /// The lift of a drag source: how far it has risen off the page, and where
 /// its lifted copy is.

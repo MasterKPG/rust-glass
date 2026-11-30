@@ -29,6 +29,10 @@ pub enum Key {
     Char(char),
 }
 
+/// How far, in points, a press may wander and still count as a tap, a double
+/// click or a long press instead of a drag.
+pub(crate) const SLOP: f32 = 6.0;
+
 /// Modifier keys held during a key press.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
@@ -49,8 +53,11 @@ pub enum Event {
     PointerMoved(Vec2),
     /// The pointer left the window.
     PointerLeft,
-    /// The primary button or a touch went down.
+    /// The primary button went down.
     PointerDown,
+    /// A touch went down. It acts as [`Event::PointerDown`] and marks the press
+    /// as a touch in [`Input::touch`].
+    TouchDown,
     /// The primary button or a touch went up.
     PointerUp,
     /// The secondary button went down.
@@ -104,6 +111,8 @@ pub struct Input {
     pub double_clicked: bool,
     /// Where the last press started.
     pub press_origin: Vec2,
+    /// The last press came from a touch screen.
+    pub touch: bool,
     /// Wheel movement this frame. Shift turns vertical movement sideways.
     pub scroll: Vec2,
     /// Keys pressed this frame. Widgets remove the ones they handle with
@@ -155,12 +164,13 @@ impl Input {
                         self.pointer = None;
                     }
                 }
-                Event::PointerDown => {
+                Event::PointerDown | Event::TouchDown => {
+                    self.touch = matches!(e, Event::TouchDown);
                     self.pressed = true;
                     self.down = true;
                     let p = self.pointer.unwrap_or(vec2(-1.0, -1.0));
                     self.double_clicked =
-                        time - self.last_press < 0.35 && (p - self.press_origin).length() < 5.0;
+                        time - self.last_press < 0.35 && (p - self.press_origin).length() < SLOP;
                     self.last_press = if self.double_clicked { -10.0 } else { time };
                     self.press_origin = p;
                 }

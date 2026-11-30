@@ -2,6 +2,7 @@
 
 use crate::color::Color;
 use crate::material::Material;
+use crate::platform::{ButtonOrder, Idiom, Platform};
 use crate::text::{TextStyle, Weight};
 
 /// Appearance and accessibility settings. Change them through
@@ -26,6 +27,16 @@ pub struct Theme {
     pub reduce_motion: bool,
     /// Strengthens outlines and edges.
     pub increase_contrast: bool,
+
+    /// The platform whose conventions widgets follow.
+    /// [`Theme::set_platform`] also fills in the settings that depend on it.
+    pub platform: Platform,
+    /// The kind of input the app is made for.
+    pub idiom: Idiom,
+    /// Where the primary button of an alert goes.
+    pub button_order: ButtonOrder,
+    /// How long a press is held before it opens a context menu, in seconds.
+    pub long_press: f32,
 
     /// Material of controls and bars.
     pub regular: Material,
@@ -102,6 +113,10 @@ impl Default for Theme {
             reduce_transparency: false,
             reduce_motion: false,
             increase_contrast: false,
+            platform: Platform::current(),
+            idiom: Idiom::current(),
+            button_order: Platform::current().button_order(),
+            long_press: Theme::DEFAULT_LONG_PRESS,
             regular: Material::REGULAR,
             clear: Material::CLEAR,
             thick: Material::THICK,
@@ -121,6 +136,16 @@ impl Default for Theme {
 impl Theme {
     /// The default of [`Theme::glass_tint`], between clear and tinted.
     pub const DEFAULT_GLASS_TINT: f32 = 0.35;
+    /// The default of [`Theme::long_press`]: the 0.5 seconds of
+    /// `UILongPressGestureRecognizer`, also used by Flutter.
+    pub const DEFAULT_LONG_PRESS: f32 = 0.5;
+
+    /// Switches to the conventions of `platform`, including its
+    /// [`Theme::button_order`].
+    pub fn set_platform(&mut self, platform: Platform) {
+        self.platform = platform;
+        self.button_order = platform.button_order();
+    }
 
     /// How far the tint setting is past the default, from 0 to 1.
     pub(crate) fn tint_above_default(&self) -> f32 {

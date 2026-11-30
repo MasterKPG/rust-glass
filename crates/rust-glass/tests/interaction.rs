@@ -897,3 +897,89 @@ fn toolbar_search_opens_edits_and_closes() {
     assert!(!last.get().unwrap().searching);
     assert!(query.borrow().is_empty());
 }
+
+/// Counts clicks and secondary clicks on a 120 by 40 point area at (50, 50).
+fn press_area(rig: &mut Rig, events: &[Event], hold: usize) -> (u32, u32) {
+    let (mut clicks, mut secondary) = (0, 0);
+    let mut ui = |ctx: &mut Context| {
+        page(ctx, |ui| {
+            let r = ui.allocate_response(vec2(120.0, 40.0), Sense::Click);
+            clicks += r.clicked() as u32;
+            secondary += r.secondary_clicked as u32;
+        })
+    };
+    rig.idle(2, &mut ui);
+    rig.frame(&[Event::PointerMoved(vec2(100.0, 70.0))], &mut ui);
+    rig.frame(events, &mut ui);
+    rig.idle(hold, &mut ui);
+    rig.frame(&[Event::PointerUp], &mut ui);
+    rig.idle(2, &mut ui);
+    (clicks, secondary)
+}
+
+#[test]
+fn a_long_touch_opens_the_context_menu_instead_of_clicking() {
+    let mut rig = Rig::new();
+    rig.ctx.theme.idiom = Idiom::Desktop;
+    // 0.5 seconds at 60 frames a second.
+    assert_eq!(press_area(&mut rig, &[Event::TouchDown], 40), (0, 1));
+    let mut rig = Rig::new();
+    rig.ctx.theme.idiom = Idiom::Desktop;
+    assert_eq!(press_area(&mut rig, &[Event::TouchDown], 5), (1, 0));
+}
+
+#[test]
+fn a_long_mouse_press_opens_the_context_menu_only_with_the_touch_idiom() {
+    let mut rig = Rig::new();
+    rig.ctx.theme.idiom = Idiom::Desktop;
+    assert_eq!(press_area(&mut rig, &[Event::PointerDown], 40), (1, 0));
+    let mut rig = Rig::new();
+    rig.ctx.theme.idiom = Idiom::Touch;
+    assert_eq!(press_area(&mut rig, &[Event::PointerDown], 40), (0, 1));
+}
+
+#[test]
+fn a_held_long_press_asks_for_a_frame_when_it_is_due() {
+    let mut rig = Rig::new();
+    let mut ui = |ctx: &mut Context| {
+        page(ctx, |ui| {
+            ui.allocate_response(vec2(120.0, 40.0), Sense::Click);
+        })
+    };
+    rig.idle(2, &mut ui);
+    rig.frame(&[Event::PointerMoved(vec2(100.0, 70.0))], &mut ui);
+    rig.frame(&[Event::TouchDown], &mut ui);
+    let due = rig.ctx.repaint_deadline().expect("a frame for the long press");
+    assert!((due - (rig.t + Theme::DEFAULT_LONG_PRESS as f64)).abs() < 1e-6);
+}
+
+#[test]
+fn touch_idiom_grows_small_targets() {
+    let n = Cell::new(0);
+    let mut ui = |ctx: &mut Context| {
+        page(ctx, |ui| {
+            ui.space(30.0);
+            n.set(n.get() + ui.allocate_response(vec2(16.0, 16.0), Sense::Click).clicked() as u32);
+        })
+    };
+    // The 16 point area starts at (50, 80); 64 points is 6 points below it.
+    let mut rig = Rig::new();
+    rig.ctx.theme.idiom = Idiom::Desktop;
+    rig.idle(2, &mut ui);
+    rig.click(vec2(58.0, 102.0), &mut ui);
+    assert_eq!(n.get(), 0);
+    let mut rig = Rig::new();
+    rig.ctx.theme.idiom = Idiom::Touch;
+    rig.idle(2, &mut ui);
+    rig.click(vec2(58.0, 102.0), &mut ui);
+    assert_eq!(n.get(), 1);
+}
+
+#[test]
+fn set_platform_follows_its_button_order() {
+    let mut theme = Theme::default();
+    theme.set_platform(Platform::Windows);
+    assert_eq!(theme.button_order, ButtonOrder::PrimaryFirst);
+    theme.set_platform(Platform::Linux);
+    assert_eq!(theme.button_order, ButtonOrder::PrimaryLast);
+}

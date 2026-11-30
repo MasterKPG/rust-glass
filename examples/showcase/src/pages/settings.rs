@@ -60,5 +60,22 @@ pub fn show(state: &mut State, ui: &mut Ui) {
             ui.add(Toggle::new(&mut theme.adaptive));
         });
     });
+    section(ui, "Platform", |ui| {
+        ui.spacing = 4.0;
+        SettingsRow::new("Conventions").icon(Icon::Gear, Color::gray(0.45)).show(ui, |ui| {
+            const PLATFORMS: [Platform; 3] = [Platform::Windows, Platform::MacOs, Platform::Linux];
+            let mut i = PLATFORMS.iter().position(|p| *p == theme.platform).unwrap_or(0);
+            if ui.add(Segmented::new(&mut i, &["Windows", "macOS", "Linux"]).width(270.0)).changed() {
+                theme.set_platform(PLATFORMS[i]);
+            }
+        });
+        ui.separator();
+        SettingsRow::new("Input").icon(Icon::Phone, Color::INDIGO).show(ui, |ui| {
+            let mut i = (theme.idiom == Idiom::Touch) as usize;
+            if ui.add(Segmented::new(&mut i, &["Desktop", "Touch"]).width(200.0)).changed() {
+                theme.idiom = if i == 1 { Idiom::Touch } else { Idiom::Desktop };
+            }
+        });
+    });
     ui.ctx.theme = theme;
 }

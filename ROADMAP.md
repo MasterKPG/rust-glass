@@ -36,13 +36,13 @@ Goal: a steady frame rate on integrated GPUs at 4K, with no loss in how glass lo
 - Springs that stop when the change is no longer visible, so the window goes idle sooner
 
 ### v0.5: Components
-Goal: the controls an app needs, matching the Liquid Glass set of iOS 26 and 27.
-- Bars: toolbar with grouped items, navigation bar with a large title and the scroll edge effect, search in toolbars and tab bars, a tab bar that minimizes on scroll with a bottom accessory
-- Presentations: popovers that flow out of their control, confirmation dialogs, sheet detents
-- Navigation: sidebar, split view and inspector
-- Pickers: date, time, wheel and page control
-- Lists: swipe actions, edit mode, context menus with a preview
-- Glass containers whose shapes merge, split and morph by id, and concentric corners
+Goal: the controls a desktop app needs, with the look, motion and morphs of macOS 27 Liquid Glass and the window behavior of the platform it runs on, built on a few shared primitives. Each component has one API with a desktop form from macOS 27 and a touch form from iOS 27, and its other styles are options.
+- Platform and idiom: desktop and touch sizes and behavior, and the conventions of Windows, macOS and Linux
+- Glass containers whose shapes merge, split and morph by id
+- Layout: flexible and fixed spacers, size limits and concentric corners
+- Presentations that grow out of their control: sheets, popovers, confirmation dialogs, context menus with a preview, menu sections and submenus
+- Bars driven by scrolling: large titles, a tab bar that minimizes, the scroll edge effect
+- On top of these: grouped toolbars with an overflow menu, a sidebar that is part of the window, split view and inspector, sheet detents, date, time and wheel pickers, tables with sortable columns, swipe actions, and inactive window states
 - The transparency setting of iOS 27, from ultra clear to fully tinted, already exists as `Theme::glass_tint`
 
 ### v0.6: Glass Studio
@@ -55,7 +55,7 @@ Goal: tune the look in a window and take it into code.
 Goal: usable outside its own window.
 - Renderer usable inside an existing wgpu app
 - egui integration with the same look (below)
-- Web build through WebGPU (WebGL2 as a fallback), and the showcase on a static page on GitHub Pages so people can try it in the browser. Topcoat does not fit: it renders on a server and ships no wasm. The work is in rust-glass itself: async GPU setup, a clock that works in the browser, no clipboard, trace file or AccessKit adapter on the web, and a bundled font
+- Web build through WebGPU (WebGL2 as a fallback), and the showcase on a static page on GitHub Pages so users can try it in the browser. The work is in rust-glass: async GPU setup, a clock that works in the browser, no clipboard, trace file or AccessKit adapter on the web, and a bundled font
 - Touch gestures with momentum, and tilt from device sensors
 - Screen readers checked with VoiceOver and Orca
 
@@ -65,11 +65,11 @@ Goal: the first stable version, with an API that keeps working across minor rele
 - Open contributions: a CONTRIBUTING guide, issue and pull request templates, and review of outside pull requests
 
 ### v2.0: Phones and tablets
-Goal: apps on iOS and Android, once the desktop and web versions are steady. Until then rust-glass targets desktops and the browser; taps work, but nothing else is made for phones.
+Goal: apps on Android, then iOS, once the desktop and web versions are steady. Components bring their touch form from v0.5. Until then rust-glass targets desktops and the browser.
 - Android entry point and iOS packaging, and the drawing surface dropped and rebuilt when the app is suspended and resumed
 - Touch scrolling with momentum, and gestures
 - Safe areas and the status bar
-- The on-screen keyboard: bars and search fields that ride up with it, as in iOS 27 Mail
+- The on-screen keyboard: bars and search fields that ride up with it.
 
 ## egui integration
 egui draws everything in one render pass. Glass has to sample what is already drawn below it, so glass widgets cannot simply be dropped into that pass. The plan keeps egui for layout, input and its own widgets, and lets rust-glass render the frame:

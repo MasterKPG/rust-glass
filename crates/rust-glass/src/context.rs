@@ -9,9 +9,10 @@ use crate::accessibility::{Access, Action, LayerInfo, Node, Role};
 use crate::animation::{Flow, Spring, Spring2d, SpringRect, Tuning};
 use crate::color::Color;
 use crate::geometry::{Rect, Vec2, vec2};
-use crate::input::{Event, Input, Key};
+use crate::input::{Event, Input, Key, SLOP};
 use crate::material::Glass;
 use crate::paint::{ImageId, Paint, Painter};
+use crate::platform::Idiom;
 use crate::text::{TextEngine, TextStyle, Weight};
 use crate::theme::{Surface, Theme};
 
@@ -299,6 +300,8 @@ pub struct Context {
     pub(crate) hovered: Option<Id>,
     scroll_target: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
+    /// When the press held now turns into a long press.
+    long_press_at: Option<f64>,
     pub(crate) focus: Option<Id>,
     focus_by_key: bool,
     focus_list: Vec<Id>,
@@ -384,6 +387,7 @@ impl Context {
             hovered: None,
             scroll_target: [None; 2],
             active: None,
+            long_press_at: None,
             focus: None,
             focus_by_key: false,
             focus_list: Vec::new(),
@@ -489,6 +493,7 @@ impl Context {
                 }
             }
         }
+        self.long_press();
         if self.input.pressed {
             self.focus_by_key = false;
             if self.hovered != self.focus {
@@ -514,6 +519,29 @@ impl Context {
         }
         if self.light.step(target, Tuning::new(0.55, 1.0), self.dt) {
             self.repaint = true;
+        }
+    }
+
+    /// Turns a press held still for [`Theme::long_press`] into a secondary
+    /// click, so a touch opens context menus. With [`Idiom::Desktop`] only
+    /// presses of a touch screen count, with [`Idiom::Touch`] every press.
+    fn long_press(&mut self) {
+        if self.input.pressed {
+            let counts = self.input.touch || self.theme.idiom == Idiom::Touch;
+            self.long_press_at = counts.then_some(self.time + self.theme.long_press as f64);
+        }
+        let Some(at) = self.long_press_at else { return };
+        let input = &self.input;
+        let still = input.pointer.is_some_and(|p| (p - input.press_origin).length() <= SLOP);
+        if !input.down || !still || self.drag.is_some() {
+            self.long_press_at = None;
+        } else if self.time >= at {
+            self.long_press_at = None;
+            self.input.secondary_clicked = true;
+            // The press became the long press, so its release clicks nothing.
+            self.active = None;
+        } else {
+            self.request_repaint_after(std::time::Duration::from_secs_f64(at - self.time));
         }
     }
 
@@ -839,7 +867,14 @@ impl Context {
         if self.reveal.is_some_and(|(wanted, _)| wanted == id) {
             self.reveal_rect = Some(rect);
         }
-        let visible = rect.intersect(clip);
+        // With the touch idiom small controls react a little around their shape.
+        let target = vec2(1.0, 1.0) * self.theme.idiom.min_target();
+        let area = if sense == Sense::Hover {
+            rect
+        } else {
+            Rect::from_center_size(rect.center(), rect.size().max(target))
+        };
+        let visible = area.intersect(clip);
         if visible.is_positive() {
             self.hits.push(Hit { id, rect: visible, layer, sense, scroll: 0 });
         }

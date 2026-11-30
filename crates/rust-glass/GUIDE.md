@@ -462,7 +462,8 @@ struct Overlays {
 }
 
 fn overlays(ctx: &mut Context, o: &mut Overlays) {
-    // The last button is the primary one.
+    // Listed from cancel to primary; the alert lays them out in the
+    // platform's order.
     let buttons = ["Cancel", "Delete"];
     let picked = alert(ctx, Id::new("confirm"), &mut o.confirm, "Delete file?", "It is gone for good.", &buttons);
     if picked == Some(1) {
@@ -543,9 +544,24 @@ fn configure(ctx: &mut Context) {
 | `reduce_transparency` | `false` | Denser surfaces. |
 | `reduce_motion` | `false` | No overshoot. |
 | `increase_contrast` | `false` | Stronger edges. |
+| `platform` | `Platform::current()` | Windows, macOS or Linux conventions. `set_platform` also sets `button_order`. |
+| `idiom` | `Idiom::current()` | `Desktop` for a pointer, `Touch` for fingers: every control reacts within 44 points and any long press opens a context menu. |
+| `button_order` | from the platform | `PrimaryFirst` on Windows, `PrimaryLast` on macOS and Linux. |
+| `long_press` | `0.5` | Seconds a press is held before it opens a context menu. |
 | `regular`, `clear`, `thick`, `lens`, `blob`, `blob_labels` | presets | Materials used by the widgets. |
 | `control_height`, `spacing` | `36`, `10` | Sizes in points. |
 | `body_size`, `caption_size`, `title_size` | `14`, `12`, `24` | Font sizes. |
+
+A long press of a touch screen opens context menus with either idiom, as on Windows. To preview another platform, switch it in `setup`:
+
+```rust
+use rust_glass::prelude::*;
+
+fn preview(ctx: &mut Context) {
+    ctx.theme.set_platform(Platform::Windows);
+    ctx.theme.idiom = Idiom::Touch;
+}
+```
 
 Text uses the interface font of the platform. `ctx.text.add_font(bytes)` registers a font file, and `ctx.text.sans = "Family".into()` switches to it.
 

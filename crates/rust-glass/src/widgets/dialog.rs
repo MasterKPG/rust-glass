@@ -13,7 +13,10 @@ use crate::widgets::popup::{BLUR_WHILE_FORMING, forming_blur};
 use crate::widgets::press::rubber_band;
 
 /// Alert in the middle of the window. Returns the index of the clicked button.
-/// The last button is the primary one.
+///
+/// List the buttons from the cancel button to the primary one. The alert lays
+/// them out in the [`Theme::button_order`](crate::Theme::button_order) of the
+/// platform, and the index always points into `buttons`.
 pub fn alert(
     ctx: &mut Context,
     id: Id,
@@ -36,9 +39,9 @@ pub fn alert(
         let bw = (ui.available_width() - gap * (n as f32 - 1.0)) / n as f32;
         ui.spacing = gap;
         ui.horizontal(|ui| {
-            for (i, b) in buttons.iter().enumerate() {
+            for i in ui.ctx.theme.button_order.layout(buttons.len()) {
                 let kind = if i + 1 == n { ButtonKind::Prominent } else { ButtonKind::Glass };
-                if ui.add(Button::new(b).kind(kind).width(bw)).clicked {
+                if ui.add(Button::new(buttons[i]).kind(kind).width(bw)).clicked {
                     out = Some(i);
                 }
             }

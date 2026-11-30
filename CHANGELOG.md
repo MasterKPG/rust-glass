@@ -5,6 +5,10 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- `Platform`, `Idiom` and `ButtonOrder`, and the theme settings built on them: `Theme::platform`, `Theme::idiom`, `Theme::button_order` and `Theme::long_press`. Each starts from the platform the app is built for and can be changed at any time; `Theme::set_platform` switches the platform together with its button order. The Settings page of the showcase previews each platform and idiom.
+- A press held still for `Theme::long_press` (0.5 seconds, as in UIKit and Flutter) opens context menus. With `Idiom::Desktop` this applies to touch screens, as Windows does; with `Idiom::Touch` to every press. A press that turned into a long press clicks nothing when it ends.
+- With `Idiom::Touch` every control reacts within at least 44 by 44 points around its center, the default control size of iOS in Apple's guidelines.
+- `Event::TouchDown` and `Input::touch` tell a press of a touch screen from a mouse button.
 - `NavigationBar`, `LargeTitle`, `Toolbar` and `BarItem`, measured frame by frame on iOS 27 Mail recorded at 3x. The navigation bar has a round back button, 44 point glass buttons 16 points from the edges and 11 apart, and a title that blurs in once the large title scrolls under the bar buttons, its second line a few frames behind. A frosted scroll edge in the color of the content fades in over what scrolls beneath and ends in a straight line 10 points below the buttons. The toolbar lays out 48 point glass, 28 points from the sides and bottom, with a search field that takes the room left over.
 - `Weight::Heavy`, used by large titles.
 - `Theme::typography` and `Typography`: the fonts of large titles and bars. Sizes and places follow iOS 27, the weights are the app's choice. The defaults were measured on an iPhone with Bold Text on, so they are about one step heavier than iOS without it.
@@ -28,6 +32,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `--preview` in the showcase also renders a menu that grows out of its button and flows back, for the README.
 
 ### Changed
+- Breaking: `alert` lays out its buttons in `Theme::button_order`. On Windows the primary button comes first, as in WinUI dialogs; on macOS and Linux it stays last, as in Apple's and GNOME's guidelines. The returned index still points into the list passed in, which runs from the cancel button to the primary one.
+- Breaking: `Event` has a new variant, `Event::TouchDown`, and `Theme` new fields, so a struct literal without `..` needs them.
+- A double click allows the same 6 points of movement as the start of a drag.
 - Breaking: `Material::REGULAR` takes the look of iOS 27 bars and buttons, measured on screen recordings at 3x: no drop shadow, a crisp dark line along the outline that is darkest on the left and right edges (about a third as dark at the top and bottom, and kept over the rim on light glass), no shade under the top edge, and lighter dark glass (from 0.06 to 0.17 over black). `Material` has a new field, `edge_sides`, so a struct literal without `..` needs it. `CLEAR` and `THICK` keep their edges and shadows until they are checked against footage.
 - Breaking: `Weight` has a new variant, `Weight::Heavy`.
 - The README opens with the brand header, badges for crates.io, docs.rs, the license and the tests, links to the guide, API docs, roadmap and changelog, and a short section on what rust-glass does differently. The preview pictures and clips are rendered again from the current showcase.
@@ -46,6 +53,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 - Breaking: `Corner` has a new variant, `Corner::Exact`, so a `match` on it needs an arm for it.
 
 ### Fixed
+- A control in a `SettingsRow` that sizes itself to the room it gets, such as a segmented control with a width, takes its full width from the first frame instead of staying squeezed.
 - The title of a navigation bar no longer leaves blurred boxes over the list while it comes in or leaves. It blurred everything behind it in a rectangle; now only the letters are blurred.
 - A popup no longer leaves the control without glass for a frame when it hands the glass back.
 - A right click elsewhere on the target of an open context menu no longer moves the open menu there in one jump. The open menu closes where it is and a new one grows at the new place.

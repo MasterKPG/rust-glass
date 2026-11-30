@@ -510,40 +510,45 @@ impl<'a> Ui<'a> {
         (out, ui.content.size())
     }
 
-    /// Groups the widgets added in `f` on a rounded, nearly opaque card. Cards
-    /// are content, not glass: glass belongs on floating controls.
+    /// Groups the widgets added in `f` on a rounded, nearly opaque card, for
+    /// content. Floating controls use [`Ui::glass_panel`].
     pub fn card<R>(&mut self, f: impl FnOnce(&mut Ui) -> R) -> R {
-        let id = self.next_id();
-        let w = self.available_width();
-        let gap = if self.first || self.is_horizontal() { 0.0 } else { self.spacing };
-        let start = self.cursor + vec2(0.0, gap);
-        let h = self.size_of(id.with("card")).y;
-        let r = Rect::from_min_size(start, vec2(w, h));
-        let fill =
-            if self.surface.darkness() > 0.5 { Color::gray(0.13).alpha(0.88) } else { Color::white(0.86) };
-        self.painter().fill(r, 20.0, fill);
-        let max = Rect { min: start + vec2(18.0, 16.0), max: vec2(start.x + w - 18.0, self.max_rect.max.y) };
-        let mut ui = self.sub(id, max, Dir::Vertical);
-        let out = f(&mut ui);
-        let used = ui.content.height() + 32.0;
-        self.remember(id.with("card"), vec2(w, used));
-        self.allocate(vec2(w, used));
-        out
+        self.backed(
+            |ui, _, r| {
+                let dark = ui.surface.darkness() > 0.5;
+                let fill = if dark { Color::gray(0.13).alpha(0.88) } else { Color::white(0.86) };
+                ui.painter().fill(r, 20.0, fill);
+                None
+            },
+            f,
+        )
     }
 
     /// Groups the widgets added in `f` on a glass panel that sizes itself to the
     /// content.
     pub fn glass_panel<R>(&mut self, material: Material, f: impl FnOnce(&mut Ui) -> R) -> R {
+        self.backed(|ui, id, r| Some(ui.glass(id, r, Corner::Radius(24.0), material, false)), f)
+    }
+
+    /// Lays out `f` on a full width backing that `paint` draws at the size the
+    /// content had last frame. `paint` may return the surface the content sits
+    /// on.
+    fn backed<R>(
+        &mut self,
+        paint: impl FnOnce(&mut Ui, Id, Rect) -> Option<Surface>,
+        f: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
         let id = self.next_id();
         let w = self.available_width();
         let gap = if self.first || self.is_horizontal() { 0.0 } else { self.spacing };
         let start = self.cursor + vec2(0.0, gap);
         let h = self.size_of(id.with("card")).y;
-        let r = Rect::from_min_size(start, vec2(w, h));
-        let surface = self.glass(id, r, Corner::Radius(24.0), material, false);
+        let surface = paint(self, id, Rect::from_min_size(start, vec2(w, h)));
         let max = Rect { min: start + vec2(18.0, 16.0), max: vec2(start.x + w - 18.0, self.max_rect.max.y) };
         let mut ui = self.sub(id, max, Dir::Vertical);
-        ui.surface = surface;
+        if let Some(surface) = surface {
+            ui.surface = surface;
+        }
         let out = f(&mut ui);
         let used = ui.content.height() + 32.0;
         self.remember(id.with("card"), vec2(w, used));

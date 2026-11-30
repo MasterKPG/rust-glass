@@ -4,31 +4,79 @@ Short-term work. The long-term plan is in [ROADMAP.md](ROADMAP.md).
 
 ## In progress
 
-### v0.5 components (from the iPhone recordings in `references/videos/v0.5/`)
-Batch 1 has Mail (light and dark), Music (one at 240 fps), Calendar, Maps, Photos (viewer, favorites, collections) and Safari. Render with `--phone DIR`, track the scroll of a recording with frame matching, and replay it with `--offsets FILE` to compare frame by frame.
-- [x] Navigation bar with large title, scroll edge and title handover; toolbar with round buttons and a search field (Mail)
-- [x] iOS 27 look of regular glass: no drop shadow, dark line on the side edges, lighter dark glass
-- [x] Search field in the toolbar that opens in place with a close button (Mail, light clip at 20.0 s). Riding up with the on-screen keyboard is left for phones (v2.0)
-- [ ] Toolbar groups: several items on one piece of glass (Photos viewer: heart, info and adjust)
-- [ ] Tab bar with the search tab and the mini player as bottom accessory; check minimize on scroll in the 240 fps Music clip
-- [ ] Sheets that grow out of their button (Mail compose, Calendar +) and detents (Maps)
-- [ ] Confirmation dialog from its button (Photos delete, Mail delete draft)
-- [ ] Context menu with a preview (Photos favorites, Safari)
-- [ ] Glass that merges and splits (Photos search circle, Safari bar)
-- [ ] Check `CLEAR` and `THICK` against the footage: clear glass over photos, menus and sheets
-- [ ] Large title stretch when the list is pulled down past the top
+### v0.5: components on shared primitives
+Desktop forms follow macOS 27 and touch forms iOS 27. Window behavior follows the platform the app runs on. Defaults sit inside the window, and other styles, such as a floating sidebar, are options on the same component.
+
+Done:
+- [x] Navigation bar with large title, scroll edge and title handover; toolbar with round buttons and a search field
+- [x] iOS 27 look of regular glass: thin dark line on the side edges, lighter dark glass
+- [x] Search field in the toolbar that opens in place with a close button
 - [x] Bar title blurs only its letters (`Painter::text_blurred`), fonts in `Theme::typography`, Inbox page across the window with a Phone button
-- [ ] Batch 2 recordings: pickers, page control, swipe actions, palette menus, slider ticks, badges, iPad sidebar
+
+#### 1. Idiom: desktop and touch
+- [x] `Theme::platform`, `Theme::idiom`, `Theme::button_order` and `Theme::long_press`, picked from the target and open to override, with a preview on the Settings page
+- [x] Context menus on a secondary click, and on a long press of a touch screen or with the touch idiom
+- [x] Alert buttons in the order of the platform
+- [x] 44 point targets with the touch idiom
+- [ ] Desktop sizes measured from macOS 27
+- [ ] Desktop form of the navigation bar and toolbar
+
+#### 2. Glass container
+Several shapes that merge and split as one surface, with ids that morph between states. `Glass::group` and `Context::morph` are the start.
+- [ ] Container with a merge distance, union by id and morph by id from frame to frame
+- [ ] `Glass::shapes` as an inline list for one or two shapes, so glass stops allocating every frame (breaking change, lands with the container API)
+- [ ] Toolbar groups: several items on one piece of glass
+- [ ] Glass that merges and splits, as in the Photos search circle and the Safari bar
+- [ ] Search tab that splits off the tab bar
+
+#### 3. Layout constraints and concentric corners
+- [ ] Flexible and fixed spacers, minimum and maximum sizes, items that share what is left of a row
+- [ ] Concentric corners: a child takes the radius of its container minus the padding
+- [ ] Toolbar spacers, and an overflow menu when the window gets too narrow
+- [ ] Sidebar that runs edge to edge in the window, with a floating style as an option
+- [ ] Split view and inspector column
+- [ ] Sheet detents: medium and large, inset partial height sheets
+
+#### 4. Presentations that grow out of their control
+Menus already flow out of their control through `popup_from`; the rest moves onto it.
+- [ ] Sheets that grow out of their button
+- [ ] Confirmation dialog that grows out of its button
+- [ ] Popover
+- [ ] Context menu with a preview of its target
+- [ ] Menu sections, inline pickers, a palette row and nested submenus
+
+#### 5. Bars driven by scrolling
+`ScrollArea` publishes its offset and speed, and bars read them.
+- [ ] Large title stretch when the list is pulled down past the top
+- [ ] Tab bar that minimizes on scroll, with the mini player as bottom accessory
+- [ ] Desktop toolbar over scrolling content
+
+#### Components on the primitives
+- [ ] Date and time pickers: graphical and wheel for touch, a desktop form
+- [ ] Wheel picker and page control
+- [ ] Slider with tick marks and a neutral value
+- [ ] Swipe actions and edit mode in lists
+- [ ] Table with sortable and resizable columns, and an outline list with disclosure rows
+- [ ] Token field
+- [ ] Badges on tab bar items, sidebar rows and buttons
+- [ ] Inactive windows: how glass and controls change when the window loses focus
+- [ ] Check `CLEAR` and `THICK` against the footage: clear glass over photos, menus and sheets
+
+#### References
+The iOS 27 recordings are in `references/videos/v0.5/`. Render with `--phone DIR`, track the scroll of a recording with frame matching, and replay it with `--offsets FILE` to compare frame by frame.
+- [ ] Batch 2 iPhone recordings: pickers, page control, swipe actions, palette menus, slider ticks, badges, iPad sidebar
+- [ ] macOS 27 recordings at 60 fps and full size screenshots: toolbars, sidebar, split views, sheets, alerts, popovers, menus, pickers, tables, scrolling under the toolbar, inactive windows
 
 ## Next
-- [ ] Web build of the showcase on a static page (GitHub Pages). Checked 2026-11-29: Topcoat renders on a server with no static export and no wasm, so it cannot host it. wgpu runs on wasm32 through WebGPU (WebGL2 with the `webgl` feature) and winit draws into a canvas. To do in rust-glass: async adapter and device setup instead of `pollster`, `web-time` instead of `std::time::Instant`, no clipboard, trace file or AccessKit adapter on the web, a bundled font since the browser has no system fonts, then a wasm-bindgen build with an `index.html`
+- [ ] Web build of the showcase on a static page (GitHub Pages). wgpu runs on wasm32 through WebGPU (WebGL2 with the `webgl` feature) and winit draws into a canvas. To do in rust-glass: async adapter and device setup instead of `pollster`, `web-time` instead of `std::time::Instant`, no clipboard, trace file or AccessKit adapter on the web, a bundled font since the browser has no system fonts, then a wasm-bindgen build with an `index.html`
 - [ ] Try the accessibility tree with VoiceOver on macOS (needs a Mac)
 - [ ] Try the accessibility tree with Orca on Linux (needs a Linux desktop)
 - [ ] Touch gestures with momentum
 - [ ] The first frames of a full page blur cost about 24 ms on Intel UHD while the GPU clocks up from idle (album view). The sharp copy is gone and the inside is drawn at half resolution; what is left is the clock
 - [ ] At 4K on Intel UHD a render pass over the scene costs about 7 ms even when it draws nothing (Vulkan and DirectX 12 alike), likely the driver resolving a compressed target at the low clock of the bench. Try fewer scene passes, or a scene texture without compression
 - [ ] Partial frames differ from full redraws by 1 or 2 steps of 8 bit color on a few thousand pixels of some pages (Buttons, Segments, Text Fields, Menus, Feedback, Windows); it was already so before v0.4. Find the pass that reads differently
-- [ ] `Glass::shapes` is a `Vec`, so every glass element allocates once per frame; an inline list for one or two shapes would avoid it (breaking change)
+- [ ] `Ui::reorder` builds ids by hashing each item, so two equal items share an id. Take a key per item instead
+- [ ] The renderer drops glass probes past 512 and clamps passes past 64 without a word: grow the buffers or log it
 - [ ] Check after a few pushes whether the frame budget on the macOS runner is steady enough at 15 percent, or needs a third run per side
 
 ### Glass Studio: export settings as Rust
@@ -38,27 +86,6 @@ Batch 1 has Mail (light and dark), Music (one at 240 fps), Calendar, Maps, Photo
 - [ ] Copy the same code to the clipboard
 - [ ] Load an exported file back by parsing the values it wrote
 - [ ] Doc test that compiles an exported file
-
-### Components missing next to Apple's set
-- [ ] Toolbar: grouped items on one piece of glass, flexible and fixed spacers, overflow menu
-- [ ] Navigation bar with a large title that shrinks on scroll, and the scroll edge effect under bars
-- [ ] Search field in a toolbar, and a search tab that expands from the tab bar
-- [ ] Tab bar that minimizes on scroll, with a bottom accessory (the mini player in the showcase is one)
-- [ ] Popover: anchored glass that flows out of its control, with an arrowless and an arrowed style
-- [ ] Confirmation dialog (action sheet)
-- [ ] Sheet detents: medium and large, inset partial height sheets
-- [ ] Sidebar and split view as widgets, with an inspector column
-- [ ] Date and time pickers: compact, graphical and wheel
-- [ ] Wheel picker
-- [ ] Page control
-- [ ] Swipe actions and edit mode in lists
-- [ ] Context menu with a preview of its target
-- [ ] Menu sections, inline pickers and a palette row
-- [ ] Slider with tick marks and a neutral value
-- [ ] Token field
-- [ ] Badges on tab bar items and buttons
-- [ ] Glass container: several glass shapes that merge and split as one surface, with ids that morph between states
-- [ ] Concentric corners: children take the radius of their container minus the padding
 
 ### Motion
 - [ ] Check on the Windows desktop whether edges still look pixelated during morphs now that `Quality::Auto` ignores the clock up after idle; run with `RUST_GLASS_TRACE` to see the quality step of each frame
@@ -73,11 +100,11 @@ Batch 1 has Mail (light and dark), Music (one at 240 fps), Calendar, Maps, Photo
 
 ## Backlog
 - [ ] Drag and drop between windows and to other apps
-- [ ] Nested submenus
 - [ ] Image tests against stored reference renders
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] Platform and idiom (2026-11-30): `Platform`, `Idiom` and `ButtonOrder` in the theme, alert buttons in the platform's order, long press for context menus, 44 point touch targets, a platform preview on the Settings page; `card` and `glass_panel` share one layout, and one press slop serves taps, double clicks, long presses and drags
 - [x] README header, badges and links, a section on what rust-glass does differently, a menu clip, and the preview rendered again (2026-11-28)
 - [x] Menu drops (2026-11-28): popups grow out of a small round drop the control pinches into, flowing glass is a capsule instead of an oval, a growing drop stays round, a second right click closes the open context menu and opens a new one
 - [x] Liquid motion (2026-11-28): `Liquid` fitted to the iOS 27 menu clip (about 4 px off per frame); every popup flows on it, fills on glass cards lift into their menu, context menus grow from a small drop; slider fill under the middle of the thumb until the ends, track shorter than the thumb's travel as on iOS
