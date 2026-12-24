@@ -107,6 +107,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ### Changed
 - The preview pictures and clips show the components of v0.5.
 - The Linux job of the development branch runs its tests one at a time.
+- The test that draws every widget with extreme numbers allows 20 seconds per page, for slow CI runners.
 - Dark segmented controls are clear as on iOS 27: the page or the glass shows through the track and the thumb, and the held thumb turns into a lens with no gray in it. The light ones are the same as before.
 - The empty part of sliders and progress bars on dark content is fainter, as in iOS 27 Settings. `Surface::track_color` returns it.
 - `--capture` in the showcase also renders the Sliders and Segments pages in the dark appearance.

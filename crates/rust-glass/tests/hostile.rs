@@ -278,10 +278,12 @@ fn survives(name: &str, failed: &mut Vec<String>, gpu: bool, page: &dyn Fn(&mut 
             }
         }
     };
+    // The Windows runner of CI takes about 4 seconds for a page it draws.
+    let limit = if gpu { 20 } else { 5 };
     let start = std::time::Instant::now();
     if catch_unwind(AssertUnwindSafe(run)).is_err() {
         failed.push(name.to_string());
-    } else if start.elapsed().as_secs() >= 5 {
+    } else if start.elapsed().as_secs() >= limit {
         failed.push(format!("{name} took {:?}", start.elapsed()));
     }
 }
