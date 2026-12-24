@@ -77,7 +77,7 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 
 #### Recordings
 - [ ] macOS 27 recordings at 60 fps and full size screenshots: toolbars, sidebar, split views, sheets, alerts, popovers, menus, pickers, tables, scrolling under the toolbar, inactive windows
-- [ ] iOS 27 recordings: tab bar badges, the iPad sidebar, edit mode in lists, clear glass over photos, a segmented control on glass, a menu from a long control, a press on a minimized tab bar, a held switch
+- [ ] iOS 27 recordings: tab bar badges, the iPad sidebar, edit mode in lists, clear glass over photos, a menu from a long control, a press on a minimized tab bar, a held switch
 
 #### macOS 27
 - [ ] Desktop sizes measured from macOS 27
@@ -177,6 +177,7 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] Dark segmented controls and slider tracks as clear as on iOS 27 (2026-12-24), pinned by `a_dark_segmented_control_is_clear_as_on_ios_27`
 - [x] Tests that measure text pass with the fonts of any system (2026-12-24)
 - [x] One system of motion and touch (2026-12-23): shared thumb, press, drag, flick and opening springs, and controls that come back into view already in their place; pinned by tests in `tests/interaction.rs`
 - [x] Robustness audit (2026-12-22): numbers and text of any kind, long labels, images of any size, a lost graphics device, covered windows, cancelled presses, links and password fields, deeply nested masks, long reordered lists

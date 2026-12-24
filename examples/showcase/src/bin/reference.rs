@@ -49,12 +49,8 @@ impl App for SettingsScene {
         let w = screen.width() - 74.0;
         let r = Rect::from_center_size(vec2(screen.center().x, 26.3), vec2(w, 32.0));
         region(ctx, "s", r, |ui| {
-            ui.add(
-                Slider::new(&mut self.v, 0.0..=1.0)
-                    .width(w)
-                    .tint(self.tint)
-                    .track_color(Color::hex(if dark { 0x2C2C2E } else { 0xE0E0E0 })),
-            );
+            let slider = Slider::new(&mut self.v, 0.0..=1.0).width(w).tint(self.tint);
+            ui.add(if dark { slider } else { slider.track_color(Color::hex(0xE0E0E0)) });
         });
     }
 }
@@ -229,6 +225,42 @@ impl App for SegmentScene {
                     .thumb_color(Color::hex(0xDDDDDD)),
             );
         });
+    }
+}
+
+/// The tab groups of iOS 27 Safari at their real scale, in the colors that
+/// the control takes on its own.
+struct GroupsScene {
+    sel: usize,
+    dark: bool,
+}
+
+impl App for GroupsScene {
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        ctx.theme.dark = self.dark;
+        ctx.clear_color = Color::hex(if self.dark { 0x1A1D21 } else { 0xC8C9CB });
+        let size = vec2(512.0, 144.0) / 3.0;
+        region(ctx, "s", Rect::from_center_size(ctx.screen.center(), size), |ui| {
+            let groups = Segmented::new(&mut self.sel, &["Private", "1 Tab"]);
+            ui.add(groups.fit().width(size.x).scale(size.y / 34.0));
+        });
+    }
+}
+
+/// Renders the tab groups at rest and while the selection is held.
+fn groups(dir: &str) {
+    for (name, dark) in [("light", false), ("dark", true)] {
+        let (w, hh) = (1180, 240);
+        let mut h = Headless::new(w, hh, 3.0).expect("gpu");
+        let mut app = GroupsScene { sel: 1, dark };
+        h.settle(&mut app, 1.0);
+        save(&h, w, hh, &format!("{dir}/groups_{name}_rest.png"));
+        h.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(728.0, 120.0) / 3.0)]);
+        h.step(&mut app, 1.0 / 60.0, &[Event::PointerDown]);
+        for _ in 0..60 {
+            h.step(&mut app, 1.0 / 60.0, &[]);
+        }
+        save(&h, w, hh, &format!("{dir}/groups_{name}_held.png"));
     }
 }
 
@@ -823,6 +855,10 @@ fn main() {
     std::fs::create_dir_all(&dir).expect("create output directory");
     if std::env::args().nth(2).as_deref() == Some("settings") {
         settings(&dir);
+        return;
+    }
+    if std::env::args().nth(2).as_deref() == Some("groups") {
+        groups(&dir);
         return;
     }
     if std::env::args().nth(2).as_deref() == Some("safari") {

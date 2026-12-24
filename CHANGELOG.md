@@ -105,6 +105,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `--preview` in the showcase also renders a menu that grows out of its button and flows back, for the README.
 
 ### Changed
+- Dark segmented controls are clear as on iOS 27: the page or the glass shows through the track and the thumb, and the held thumb turns into a lens with no gray in it. The light ones are the same as before.
+- The empty part of sliders and progress bars on dark content is fainter, as in iOS 27 Settings. `Surface::track_color` returns it.
+- `--capture` in the showcase also renders the Sliders and Segments pages in the dark appearance.
 - `Cargo.lock` moves from withdrawn versions of `serde`, `pin-project-lite` and `owned_ttf_parser` to current ones, with the `ab_glyph` that goes with them.
 - Changes far apart are drawn again in up to four areas instead of one rectangle around all of them. The picture is the same, pixel for pixel. Two small things that move in opposite corners take 0.3 ms instead of 3.2 ms on Intel UHD.
 - The README features Glass Studio, with pictures of its components, their code and the studio page.

@@ -35,8 +35,8 @@ impl ProgressBar {
         self.tint = Some(color);
         self
     }
-    /// Sets the color of the unfilled track. The default is the strong fill
-    /// of the surface below.
+    /// Sets the color of the unfilled track. The default is the
+    /// [track color](crate::theme::Surface::track_color) of the surface below.
     pub fn track(mut self, color: Color) -> Self {
         self.track = Some(color);
         self
@@ -52,7 +52,7 @@ impl Widget for ProgressBar {
         }
         let v = ui.ctx.animate(r.id, self.value.clamp(0.0, 1.0), Tuning::new(0.5, 1.0));
         let fill = self.tint.unwrap_or(ui.ctx.theme.accent);
-        let track = self.track.unwrap_or(ui.surface.strong_fill_color());
+        let track = self.track.unwrap_or(ui.surface.track_color());
         let mut p = ui.painter();
         p.fill(r.rect, Corner::Capsule, track);
         if v > 0.0005 {

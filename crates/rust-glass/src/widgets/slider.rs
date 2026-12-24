@@ -174,7 +174,7 @@ impl Widget for Slider<'_> {
 
         let cy = r.rect.center().y;
         let accent = self.tint.unwrap_or(ui.ctx.theme.accent);
-        let track_c = self.track.unwrap_or(ui.surface.strong_fill_color());
+        let track_c = self.track.unwrap_or(ui.surface.track_color());
         let knob = self.knob.unwrap_or(ui.surface.thumb_color());
         let track = Rect::from_center_size(r.rect.center(), vec2(w - 2.0 * past, track_h));
         let thumb = thumb_rect(ui.ctx, vec2(px, cy), &f);

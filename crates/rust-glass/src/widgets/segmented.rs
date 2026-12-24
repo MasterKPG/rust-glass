@@ -181,9 +181,9 @@ impl Widget for Segmented<'_> {
 
         let thumb = thumb_rect(ui.ctx, vec2(ox + d.pos.value, rect.center().y), &f);
         let lift = f.lift.clamp(0.0, 1.0);
-        let knob =
-            self.knob.unwrap_or(if ui.surface.darkness() > 0.5 { Color::gray(0.42) } else { Color::WHITE });
-        let track_c = self.track.unwrap_or(ui.surface.fill_color());
+        let (track_c, own) = ui.surface.segment_colors();
+        let track_c = self.track.unwrap_or(track_c);
+        let knob = self.knob.unwrap_or(own);
         let text_c = Color::BLACK.lerp(Color::WHITE, ui.surface.darkness());
         let quiet_c = ui.surface.secondary_color().fade(0.78);
         // The face is painted as a separate platter below the labels, so the
@@ -208,8 +208,10 @@ impl Widget for Segmented<'_> {
         glass.material.light_range.0 = 0.0;
         glass.material.dark_range.0 = 0.0;
         let grow = 1.0 + 0.15 * lift;
-        // How much of the platter stays under the lifted lens.
-        let clear = lerp(0.68, 0.92, ui.ctx.theme.tint_amount());
+        // How much of the platter stays under the lifted lens. In the dark
+        // appearance iOS 27 leaves none: the lens is as dark as the track.
+        let dark = if self.knob.is_some() { 0.0 } else { ui.surface.darkness() };
+        let clear = lerp(0.68 * (1.0 - dark), 0.92, ui.ctx.theme.tint_amount());
 
         let mut p = ui.painter();
         p.fill(rect, Corner::Capsule, track_c);

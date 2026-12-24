@@ -255,10 +255,15 @@ pub fn pages(dir: &str) -> Result<(), String> {
 
     // Dark glass over a bright wallpaper, then small glass that adapts to a
     // dark one in a light window.
-    for page in [Page::Buttons, Page::Menus] {
+    for (page, name) in [
+        (Page::Buttons, "dark"),
+        (Page::Menus, "dark_menus"),
+        (Page::Controls, "dark_controls"),
+        (Page::Selection, "dark_selection"),
+    ] {
         rig.app.backdrop.appearance = 2;
         rig.open(page, DUNES);
-        shot(&mut rig, if page == Page::Buttons { "dark" } else { "dark_menus" })?;
+        shot(&mut rig, name)?;
     }
     rig.app.backdrop.appearance = 1;
     rig.host.ctx.theme.adaptive = true;

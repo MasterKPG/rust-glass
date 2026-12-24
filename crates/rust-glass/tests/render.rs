@@ -428,17 +428,14 @@ impl App for Balance {
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
         ctx.theme.dark = self.dark;
         let screen = ctx.screen;
-        let (card, track) = if self.dark { (0x19191B, 0x2C2C2E) } else { (0xFFFFFF, 0xE0E0E0) };
+        let card = if self.dark { 0x19191B } else { 0xFFFFFF };
         ctx.background().fill(screen, 0.0, Color::hex(card));
         let r = Rect::from_center_size(screen.center(), vec2(294.0, 32.0));
         region(ctx, "balance", r, |ui| {
-            ui.add(
-                Slider::new(&mut self.value, 0.0..=1.0)
-                    .ticks(3)
-                    .width(294.0)
-                    .tint(Color::hex(0x9D9D9D))
-                    .track_color(Color::hex(track)),
-            );
+            let slider = Slider::new(&mut self.value, 0.0..=1.0).ticks(3).width(294.0);
+            let slider = slider.tint(Color::hex(0x9D9D9D));
+            // The dark track has the color of iOS 27 on its own.
+            ui.add(if self.dark { slider } else { slider.track_color(Color::hex(0xE0E0E0)) });
         });
     }
 }
@@ -463,6 +460,62 @@ fn held_slider_thumb_matches_ios_27() {
         let got = points.map(|(x, y): (i32, i32)| px[((120 + y) * 320 + 160 + x) as usize * 4 + 1] as i32);
         let far = got.iter().zip(want).any(|(a, b)| (a - b).abs() > 8);
         assert!(!far, "dark {dark}: {got:?}, iOS shows {want:?}");
+    }
+}
+
+/// A segmented control on a page of one color.
+struct Groups {
+    selected: usize,
+    dark: bool,
+    page: [u8; 3],
+}
+
+impl App for Groups {
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        ctx.theme.dark = self.dark;
+        let [r, g, b] = self.page.map(|v| v as f32 / 255.0);
+        let screen = ctx.screen;
+        ctx.background().fill(screen, 0.0, Color::rgb(r, g, b));
+        let r = Rect::from_center_size(screen.center(), vec2(200.0, 34.0));
+        region(ctx, "groups", r, |ui| {
+            ui.add(Segmented::new(&mut self.selected, &["A", "B"]).width(200.0));
+        });
+    }
+}
+
+/// The dark segmented control is as clear as the tab groups of iOS 27 Safari:
+/// the page shows through its track and its thumb, and the held thumb is as
+/// dark as the track, as in iOS 27 Calendar.
+#[test]
+fn a_dark_segmented_control_is_clear_as_on_ios_27() {
+    let (track, thumb) = (vec2(68.0, 120.0), vec2(170.0, 120.0));
+    let at = |host: &Headless, p: Vec2| {
+        let i = (p.y as usize * 320 + p.x as usize) * 4;
+        [0, 1, 2].map(|c| host.pixels()[i + c] as i32)
+    };
+    let near = |a: [i32; 3], b: [i32; 3], by: i32| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= by);
+    // Track and thumb over the page of the recording, and over a color.
+    let cases = [
+        (true, [26, 29, 33], [42, 47, 51], [66, 71, 76]),
+        (true, [90, 20, 30], [104, 40, 49], [121, 64, 72]),
+        (false, [220, 220, 220], [201, 201, 201], [255, 255, 255]),
+    ];
+    for (dark, page, on_track, on_thumb) in cases {
+        let Some(mut host) = host() else { return };
+        let mut app = Groups { selected: 1, dark, page };
+        host.settle(&mut app, 1.0);
+        let (a, b) = (at(&host, track), at(&host, thumb));
+        assert!(
+            near(a, on_track, 6) && near(b, on_thumb, 6),
+            "{page:?} dark {dark}: track {a:?}, thumb {b:?}"
+        );
+        if dark {
+            host.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(210.0, 120.0))]);
+            host.step(&mut app, 1.0 / 60.0, &[Event::PointerDown]);
+            host.settle(&mut app, 2.0);
+            let held = at(&host, vec2(185.0, 120.0));
+            assert!(near(held, a, 10), "{page:?}: the held thumb shows {held:?} on a track of {a:?}");
+        }
     }
 }
 
