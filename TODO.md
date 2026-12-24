@@ -177,6 +177,7 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] Tests that measure text pass with the fonts of any system (2026-12-24)
 - [x] One system of motion and touch (2026-12-23): shared thumb, press, drag, flick and opening springs, and controls that come back into view already in their place; pinned by tests in `tests/interaction.rs`
 - [x] Robustness audit (2026-12-22): numbers and text of any kind, long labels, images of any size, a lost graphics device, covered windows, cancelled presses, links and password fields, deeply nested masks, long reordered lists
 - [x] Glass tone and edge rebuilt from iOS 27 measurements (2026-12-21): brightness curve with full color, level rim, side line, transparency slider; `glass_shows_the_colors_that_ios_27_shows` pins the colors

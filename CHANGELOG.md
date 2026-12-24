@@ -105,6 +105,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `--preview` in the showcase also renders a menu that grows out of its button and flows back, for the README.
 
 ### Changed
+- `Cargo.lock` moves from withdrawn versions of `serde`, `pin-project-lite` and `owned_ttf_parser` to current ones, with the `ab_glyph` that goes with them.
 - Changes far apart are drawn again in up to four areas instead of one rectangle around all of them. The picture is the same, pixel for pixel. Two small things that move in opposite corners take 0.3 ms instead of 3.2 ms on Intel UHD.
 - The README features Glass Studio, with pictures of its components, their code and the studio page.
 - One motion system for every control: switches, sliders and the hue bar share their thumb springs, and alerts, windows and toasts share the springs they open and close with.

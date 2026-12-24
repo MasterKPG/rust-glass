@@ -686,8 +686,11 @@ mod tests {
         let mut t = TextEngine::new();
         let style = TextStyle::new(15.0);
         let text = "A rather long line of text";
-        // An ellipsis on its own may be wider than the narrowest ones.
-        for width in 20..150 {
+        let whole = t.layout(text, &style).size.x;
+        // An ellipsis on its own may be wider than the narrowest ones, and
+        // text that lacks a pixel or less stays whole. How wide the text is
+        // depends on the fonts of the system.
+        for width in 20..(whole - 2.0) as i32 {
             let width = width as f32;
             let size = t.layout(text, &style.truncate(width)).size.x;
             assert!(size <= width, "{size} in {width}");
