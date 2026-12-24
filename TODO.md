@@ -177,6 +177,7 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] Linux tests in CI run one at a time (2026-12-24)
 - [x] Dark segmented controls and slider tracks as clear as on iOS 27 (2026-12-24), pinned by `a_dark_segmented_control_is_clear_as_on_ios_27`
 - [x] Tests that measure text pass with the fonts of any system (2026-12-24)
 - [x] One system of motion and touch (2026-12-23): shared thumb, press, drag, flick and opening springs, and controls that come back into view already in their place; pinned by tests in `tests/interaction.rs`

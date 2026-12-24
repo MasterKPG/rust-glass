@@ -42,6 +42,9 @@ jobs:
           persist-credentials: false
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev mesa-vulkan-drivers
+      # The render tests crash with lavapipe now and then, so one runs at a time.
+      - if: runner.os == 'Linux'
+        run: echo "RUST_TEST_THREADS=1" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked
       - run: cargo run --release --locked -p showcase -- --capture captures
       - run: cargo run --release --locked -p glass-studio -- --capture captures/glass-studio
