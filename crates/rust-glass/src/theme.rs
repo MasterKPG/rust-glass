@@ -226,27 +226,38 @@ impl Surface {
     pub fn fill_color(&self) -> Color {
         Color::black(0.085).lerp(Color::white(0.13), self.darkness())
     }
-    /// Returns a stronger fill, for selections and switches that are off.
+    /// Returns a stronger fill, for selections.
     pub fn strong_fill_color(&self) -> Color {
         Color::black(0.15).lerp(Color::white(0.22), self.darkness())
     }
     /// Returns the color of the empty part of sliders and progress bars. On
-    /// dark content it is fainter than the strong fill: iOS 27 Settings draws
-    /// 45 on a card of 26.
+    /// content it is fainter than the strong fill: iOS 27 Settings draws 224 on
+    /// a white card and 45 on a card of 26.
     pub fn track_color(&self) -> Color {
         match self {
             Surface::Content { dark: true } => Color::white(DARK_TRACK),
-            _ => self.strong_fill_color(),
+            Surface::Content { dark: false } => Color::black(0.122),
+            Surface::Glass { .. } => self.strong_fill_color(),
         }
     }
-    /// Returns the track of a segmented control and its thumb at rest. The
-    /// thumb is white in the light appearance. In the dark one it is a clear
-    /// layer that shows what is behind it: iOS 27 Safari draws a track of 42
-    /// and a thumb of 66 on a page of 26.
+    /// Returns the track of a switch that is off. iOS 27 Calendar draws 189 on
+    /// a white card, and white at 0.236 on a dark one.
+    pub(crate) fn switch_off_color(&self) -> Color {
+        match self {
+            Surface::Content { dark: true } => Color::white(0.236),
+            Surface::Content { dark: false } => Color::black(0.26),
+            Surface::Glass { .. } => self.strong_fill_color(),
+        }
+    }
+    /// Returns the track of a segmented control and its thumb at rest. Both
+    /// are clear layers that show what is behind them. The light track is the
+    /// tertiary fill of iOS. The light thumb lies on the page itself, with no
+    /// track below it: iOS 27 Safari draws 230 on a page of 201. The dark one
+    /// lies on the track: 66 on a track of 42 and a page of 26.
     pub(crate) fn segment_colors(&self) -> (Color, Color) {
         let dark = self.darkness();
-        let track = Color::black(0.085).lerp(Color::white(DARK_TRACK), dark);
-        (track, Color::WHITE.lerp(Color::white(0.11), dark))
+        let track = Color::rgb(118.0 / 255.0, 118.0 / 255.0, 128.0 / 255.0).alpha(0.12);
+        (track.lerp(Color::white(DARK_TRACK), dark), Color::white(0.54).lerp(Color::white(0.11), dark))
     }
     /// Returns the color of separator lines.
     pub fn separator_color(&self) -> Color {
@@ -254,6 +265,6 @@ impl Surface {
     }
     /// Returns the color of a thumb at rest.
     pub fn thumb_color(&self) -> Color {
-        Color::WHITE.lerp(Color::gray(0.96), self.darkness())
+        Color::WHITE
     }
 }

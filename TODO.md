@@ -54,6 +54,8 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] Light segmented controls and slider tracks as clear as on iOS 27 (2026-12-25), pinned by `a_segmented_control_is_clear_as_on_ios_27`
+- [x] Switches that are off with the track of iOS 27 and no shadow under a resting thumb (2026-12-25), pinned by `a_switch_that_is_off_matches_ios_27`
 - [x] v0.5 released (2026-12-25)
 - [x] Components on shared primitives (2026-12-24): navigation bar and toolbar with groups, spacers and an overflow menu, sheets with several sizes, menus with sections and submenus, context menus with a preview, confirmations, date, time and wheel pickers, page dots, slider ticks, swipe actions, pull to refresh, and a tab bar with search that minimizes on scroll, each measured on iOS 27
 - [x] Glass Studio (2026-12-24): every component drawn live with its code and options, and a studio for materials and themes that exports a Rust file and loads it back
@@ -61,7 +63,7 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 - [x] Keyboard (2026-12-24): menus, combo boxes, alerts and the color area of the color picker
 - [x] Pictures and clips of the preview folder rendered again for v0.5 (2026-12-24)
 - [x] Linux tests in CI run one at a time, and pages drawn with extreme numbers get 20 seconds on slow runners (2026-12-24)
-- [x] Dark segmented controls and slider tracks as clear as on iOS 27 (2026-12-24), pinned by `a_dark_segmented_control_is_clear_as_on_ios_27`
+- [x] Dark segmented controls and slider tracks as clear as on iOS 27 (2026-12-24), pinned by `a_segmented_control_is_clear_as_on_ios_27`
 - [x] Tests that measure text pass with the fonts of any system (2026-12-24)
 - [x] One system of motion and touch (2026-12-23): shared thumb, press, drag, flick and opening springs, and controls that come back into view already in their place; pinned by tests in `tests/interaction.rs`
 - [x] Robustness audit (2026-12-22): numbers and text of any kind, long labels, images of any size, a lost graphics device, covered windows, cancelled presses, links and password fields, deeply nested masks, long reordered lists

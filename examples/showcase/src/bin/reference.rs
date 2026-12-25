@@ -8,6 +8,8 @@ use rust_glass::input::Event;
 use rust_glass::prelude::*;
 
 const PPP: f32 = 3.33;
+/// White in Apple's clip of the segmented control.
+const GUIDE_WHITE: u32 = 0xDDDDDD;
 
 struct SliderScene {
     v: f32,
@@ -50,7 +52,7 @@ impl App for SettingsScene {
         let r = Rect::from_center_size(vec2(screen.center().x, 26.3), vec2(w, 32.0));
         region(ctx, "s", r, |ui| {
             let slider = Slider::new(&mut self.v, 0.0..=1.0).width(w).tint(self.tint);
-            ui.add(if dark { slider } else { slider.track_color(Color::hex(0xE0E0E0)) });
+            ui.add(slider);
         });
     }
 }
@@ -204,26 +206,28 @@ fn calendar(dir: &str) {
     }
 }
 
+/// The segmented control of Apple's guide. The clip shows white as 221, so
+/// the page and the thumb of its scene are 221. Other pages show the colors
+/// that the control takes on its own.
 struct SegmentScene {
     sel: usize,
+    page: u32,
 }
 
 impl App for SegmentScene {
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
-        ctx.clear_color = Color::hex(0xDCDCDC);
+        ctx.clear_color = Color::hex(self.page);
         let w = 717.0 / PPP;
         let h = 150.0 / PPP;
         let k = h / 34.0;
         let r = Rect::from_min_size(vec2(142.0, 88.0) / PPP, vec2(w, h));
         region(ctx, "s", r, |ui| {
-            ui.add(
-                Segmented::new(&mut self.sel, &["For You", "Library"])
-                    .fit()
-                    .width(w)
-                    .scale(k)
-                    .track_color(Color::hex(0xD0D0D0))
-                    .thumb_color(Color::hex(0xDDDDDD)),
-            );
+            let control = Segmented::new(&mut self.sel, &["For You", "Library"]).fit().width(w).scale(k);
+            ui.add(if self.page == GUIDE_WHITE {
+                control.thumb_color(Color::hex(GUIDE_WHITE))
+            } else {
+                control
+            });
         });
     }
 }
@@ -938,7 +942,7 @@ fn main() {
 
     let (w, hh) = (1080, 334);
     let mut h = Headless::new(w, hh, PPP).expect("gpu");
-    let mut app = SegmentScene { sel: 0 };
+    let mut app = SegmentScene { sel: 0, page: GUIDE_WHITE };
     h.settle(&mut app, 1.0);
     save(&h, w, hh, &format!("{dir}/seg_rest.png"));
     h.step(&mut app, dt, &[Event::PointerMoved(at(320.0))]);
@@ -959,6 +963,20 @@ fn main() {
     h.settle(&mut app, 2.0);
     save(&h, w, hh, &format!("{dir}/seg_done.png"));
     println!("selected {}", app.sel);
+    // The same control on a white and on a blue page.
+    for (name, page) in [("white", 0xFFFFFF), ("blue", 0x8FB4DC)] {
+        let mut app = SegmentScene { sel: 0, page };
+        h.step(&mut app, dt, &[Event::PointerMoved(vec2(-50.0, -50.0))]);
+        h.settle(&mut app, 2.0);
+        save(&h, w, hh, &format!("{dir}/seg_{name}_rest.png"));
+        h.step(&mut app, dt, &[Event::PointerMoved(at(320.0))]);
+        h.step(&mut app, dt, &[Event::PointerDown]);
+        for _ in 0..40 {
+            h.step(&mut app, dt, &[]);
+        }
+        save(&h, w, hh, &format!("{dir}/seg_{name}_held.png"));
+        h.step(&mut app, dt, &[Event::PointerUp]);
+    }
 
     for (name, frost) in [("clear", 0.0), ("default", Theme::DEFAULT_GLASS_TINT), ("tinted", 1.0)] {
         tabs(&dir, name, frost);

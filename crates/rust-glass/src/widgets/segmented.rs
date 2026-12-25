@@ -39,7 +39,8 @@ impl<'a> Segmented<'a> {
         self.scale = scale;
         self
     }
-    /// Sets the color of the thumb at rest.
+    /// Sets the color of the thumb at rest. The default is clear and shows what
+    /// is behind the control.
     pub fn thumb_color(mut self, color: Color) -> Self {
         self.knob = Some(color);
         self
@@ -208,21 +209,27 @@ impl Widget for Segmented<'_> {
         glass.material.light_range.0 = 0.0;
         glass.material.dark_range.0 = 0.0;
         let grow = 1.0 + 0.15 * lift;
-        // How much of the platter stays under the lifted lens. In the dark
-        // appearance iOS 27 leaves none: the lens is as dark as the track.
-        let dark = if self.knob.is_some() { 0.0 } else { ui.surface.darkness() };
-        let clear = lerp(0.68 * (1.0 - dark), 0.92, ui.ctx.theme.tint_amount());
+        // The platter leaves the lifted lens, as on iOS 27: the lens is clear.
+        // One in a color of the app stays below it.
+        let tinted = ui.ctx.theme.tint_amount();
+        let stays = lerp(0.68, 0.92, tinted);
+        let plate = lerp(1.0, if self.knob.is_some() { stays } else { 0.92 * tinted }, lift);
+        // In the light appearance the thumb opens the track, so the page shows
+        // through it. The lens closes the opening in part.
+        let open = if self.knob.is_some() { 0.0 } else { 1.0 - ui.surface.darkness() };
+        let open = open * lerp(1.0, stays, lift);
 
         let mut p = ui.painter();
-        p.fill(rect, Corner::Capsule, track_c);
         let outside = p.add_mask(thumb, Corner::Capsule, true, Feather::default());
         p.with_mask(outside, |p| {
+            p.fill(rect, Corner::Capsule, track_c);
             for (i, c) in cells.iter().enumerate() {
                 p.text_centered(*c, &texts[i].0, quiet_c, 1.0);
             }
         });
-        p.fill(thumb, Corner::Capsule, knob.fade(lerp(1.0, clear, lift)));
         let inside = p.add_mask(thumb, Corner::Capsule, false, Feather::default());
+        p.with_mask(inside, |p| p.fill(rect, Corner::Capsule, track_c.fade(1.0 - open)));
+        p.fill(thumb, Corner::Capsule, knob.fade(plate));
         p.with_mask(inside, |p| {
             for (i, c) in cells.iter().enumerate() {
                 p.text_centered(*c, &texts[i].1, text_c, grow);

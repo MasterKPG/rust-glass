@@ -4,6 +4,13 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+- Light segmented controls are clear as on iOS 27: the thumb lets the page or the glass show through instead of lying on a solid white plate, and the held thumb is a lens with no white in it. The track is the lighter tertiary fill of iOS.
+- The track of a switch that is off is stronger and its thumb lies flat without a shadow, as on iOS 27.
+- The thumbs of sliders and switches are pure white in the dark appearance too.
+- The empty part of sliders and progress bars on light content is a little fainter, as in iOS 27 Settings.
+- The `reference` tool renders controls in their own colors, on white and colored pages too.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

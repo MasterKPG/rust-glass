@@ -433,9 +433,7 @@ impl App for Balance {
         let r = Rect::from_center_size(screen.center(), vec2(294.0, 32.0));
         region(ctx, "balance", r, |ui| {
             let slider = Slider::new(&mut self.value, 0.0..=1.0).ticks(3).width(294.0);
-            let slider = slider.tint(Color::hex(0x9D9D9D));
-            // The dark track has the color of iOS 27 on its own.
-            ui.add(if self.dark { slider } else { slider.track_color(Color::hex(0xE0E0E0)) });
+            ui.add(slider.tint(Color::hex(0x9D9D9D)));
         });
     }
 }
@@ -483,11 +481,13 @@ impl App for Groups {
     }
 }
 
-/// The dark segmented control is as clear as the tab groups of iOS 27 Safari:
-/// the page shows through its track and its thumb, and the held thumb is as
-/// dark as the track, as in iOS 27 Calendar.
+/// The segmented control is as clear as the tab groups of iOS 27 Safari: the
+/// page shows through its track and its thumb. The held thumb is a lens with
+/// nothing in it. In the dark appearance it is as dark as the track, as in
+/// iOS 27 Calendar, and in the light one it lies between the track and the
+/// page, as in the clip of Apple's guide.
 #[test]
-fn a_dark_segmented_control_is_clear_as_on_ios_27() {
+fn a_segmented_control_is_clear_as_on_ios_27() {
     let (track, thumb) = (vec2(68.0, 120.0), vec2(170.0, 120.0));
     let at = |host: &Headless, p: Vec2| {
         let i = (p.y as usize * 320 + p.x as usize) * 4;
@@ -498,7 +498,9 @@ fn a_dark_segmented_control_is_clear_as_on_ios_27() {
     let cases = [
         (true, [26, 29, 33], [42, 47, 51], [66, 71, 76]),
         (true, [90, 20, 30], [104, 40, 49], [121, 64, 72]),
-        (false, [220, 220, 220], [201, 201, 201], [255, 255, 255]),
+        (false, [201, 202, 204], [191, 192, 195], [230, 231, 232]),
+        (false, [143, 180, 220], [140, 173, 209], [204, 221, 239]),
+        (false, [255, 255, 255], [239, 239, 240], [255, 255, 255]),
     ];
     for (dark, page, on_track, on_thumb) in cases {
         let Some(mut host) = host() else { return };
@@ -509,13 +511,49 @@ fn a_dark_segmented_control_is_clear_as_on_ios_27() {
             near(a, on_track, 6) && near(b, on_thumb, 6),
             "{page:?} dark {dark}: track {a:?}, thumb {b:?}"
         );
-        if dark {
-            host.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(210.0, 120.0))]);
-            host.step(&mut app, 1.0 / 60.0, &[Event::PointerDown]);
-            host.settle(&mut app, 2.0);
-            let held = at(&host, vec2(185.0, 120.0));
-            assert!(near(held, a, 10), "{page:?}: the held thumb shows {held:?} on a track of {a:?}");
-        }
+        host.step(&mut app, 1.0 / 60.0, &[Event::PointerMoved(vec2(210.0, 120.0))]);
+        host.step(&mut app, 1.0 / 60.0, &[Event::PointerDown]);
+        host.settle(&mut app, 2.0);
+        let held = at(&host, vec2(185.0, 120.0));
+        assert!(near(held, a, 10), "{page:?} dark {dark}: the held thumb shows {held:?} on a track of {a:?}");
+    }
+}
+
+/// A switch that is off, on a page of one gray.
+struct Off {
+    dark: bool,
+    page: u8,
+}
+
+impl App for Off {
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        ctx.theme.dark = self.dark;
+        let screen = ctx.screen;
+        ctx.background().fill(screen, 0.0, Color::gray(self.page as f32 / 255.0));
+        let r = Rect::from_center_size(screen.center(), vec2(200.0, 34.0));
+        region(ctx, "off", r, |ui| {
+            ui.add(Toggle::new(&mut false));
+        });
+    }
+}
+
+/// The track of a switch that is off is one flat gray up to its white thumb,
+/// as in iOS 27 Calendar: 189 on a white card.
+#[test]
+fn a_switch_that_is_off_matches_ios_27() {
+    for (dark, page, want) in [(false, 255, 189), (true, 26, 80)] {
+        let Some(mut host) = host() else { return };
+        host.settle(&mut Off { dark, page }, 1.0);
+        let row: Vec<i32> = (0..320).map(|x| host.pixels()[(120 * 320 + x) * 4] as i32).collect();
+        // From the left end of the track: the thumb, then flat track.
+        let end = row.iter().position(|v| (v - page as i32).abs() > 30).unwrap_or(0);
+        let thumb = &row[end + 8..end + 32];
+        let track = &row[end + 41..end + 58];
+        assert!(thumb.iter().all(|v| *v >= 253), "dark {dark}: the thumb is not white: {thumb:?}");
+        assert!(
+            track.iter().all(|v| (v - want).abs() <= 3),
+            "dark {dark}: the track is not {want}: {track:?}"
+        );
     }
 }
 

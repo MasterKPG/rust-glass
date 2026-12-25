@@ -97,10 +97,13 @@ impl Widget for Toggle<'_> {
         store_thumb(ui.ctx, id, d);
 
         let t = ((d.pos.value - x0) / (x1 - x0)).clamp(0.0, 1.0);
-        let off = ui.surface.strong_fill_color();
+        let off = ui.surface.switch_off_color();
         let knob = ui.surface.thumb_color();
         let thumb = thumb_rect(ui.ctx, vec2(ox + d.pos.value, track.center().y), &f);
-        let glass = thumb_glass(ui.ctx, thumb, &f, knob, k);
+        let mut glass = thumb_glass(ui.ctx, thumb, &f, knob, k);
+        // The thumb of a switch lies flat in its track and casts a shadow only
+        // while it is lifted.
+        glass.material.shadow *= f.lift.clamp(0.0, 1.0);
         let tc = ui.surface.text_color();
         let on_c = self.tint;
         let mut p = ui.painter();
