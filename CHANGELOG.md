@@ -4,6 +4,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 - `Theme::dates` and `DateStyle` set how the date and time pickers write: the names of the months and days, the first day of the week, and a 12 hour clock with a wheel for the half of the day.
 - The color area of the color picker takes the keyboard focus, the arrow keys and screen readers.
@@ -367,7 +369,8 @@ First public release.
 - Menus stay attached to a button that scrolls or moves.
 - Springs no longer jump the last fraction of a point when they settle.
 
-[Unreleased]: https://github.com/MasterKPG/rust-glass/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/MasterKPG/rust-glass/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/MasterKPG/rust-glass/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MasterKPG/rust-glass/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MasterKPG/rust-glass/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MasterKPG/rust-glass/compare/v0.1.1...v0.2.0
