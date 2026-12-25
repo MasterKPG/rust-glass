@@ -54,6 +54,7 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] v0.5 released (2026-12-25)
 - [x] Components on shared primitives (2026-12-24): navigation bar and toolbar with groups, spacers and an overflow menu, sheets with several sizes, menus with sections and submenus, context menus with a preview, confirmations, date, time and wheel pickers, page dots, slider ticks, swipe actions, pull to refresh, and a tab bar with search that minimizes on scroll, each measured on iOS 27
 - [x] Glass Studio (2026-12-24): every component drawn live with its code and options, and a studio for materials and themes that exports a Rust file and loads it back
 - [x] Layout (2026-12-03): flexible spacers, size limits, wrapping rows, concentric corners, and a window minimum size taken from the content

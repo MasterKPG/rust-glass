@@ -105,7 +105,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `--preview` in the showcase also renders a menu that grows out of its button and flows back, for the README.
 
 ### Changed
-- The preview pictures and clips show the components of v0.5.
+- The preview pictures and clips show the components of v0.5, and the roadmap has its release date.
 - The Linux job of the development branch runs its tests one at a time.
 - The test that draws every widget with extreme numbers allows 20 seconds per page, for slow CI runners.
 - Dark segmented controls are clear as on iOS 27: the page or the glass shows through the track and the thumb, and the held thumb turns into a lens with no gray in it. The light ones are the same as before.

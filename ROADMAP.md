@@ -35,7 +35,7 @@ Goal: a steady frame rate on integrated GPUs at 4K, with no loss in how glass lo
 - Renderer and widget state reuse their memory from frame to frame. What still allocates per frame is mostly inside wgpu, and the count is part of the frame budget
 - Springs that stop when the change is no longer visible, so the window goes idle sooner
 
-### v0.5: Components and Glass Studio (released 2026-12-24)
+### v0.5: Components and Glass Studio (released 2026-12-25)
 Goal: the controls an app needs, with the look, motion and morphs of Liquid Glass and the window behavior of the platform it runs on, built on a few shared primitives, and an app to see and tune them.
 - Platform and idiom: desktop and touch behavior, and the conventions of Windows, macOS and Linux
 - Glass containers whose shapes merge, split and morph by id
