@@ -59,8 +59,8 @@ impl<'a> Collapsing<'a> {
         let a = t * TAU / 4.0;
         let rot = |v: Vec2| vec2(v.x * a.cos() - v.y * a.sin(), v.x * a.sin() + v.y * a.cos());
         let mut p = ui.painter();
-        p.line(m + rot(vec2(-2.4, -5.0)), m + rot(vec2(2.8, 0.0)), 2.1, cc);
-        p.line(m + rot(vec2(2.8, 0.0)), m + rot(vec2(-2.4, 5.0)), 2.1, cc);
+        p.line(m + rot(vec2(-2.4, -5.0)), m + rot(vec2(2.8, 0.0)), 1.6, cc);
+        p.line(m + rot(vec2(2.8, 0.0)), m + rot(vec2(-2.4, 5.0)), 1.6, cc);
         p.text(vec2(rect.min.x + 22.0, rect.center().y - l.size.y * 0.5), &l, c);
         ui.focus_ring(id, rect, 8.0);
 

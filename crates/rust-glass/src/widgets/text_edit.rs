@@ -428,9 +428,7 @@ impl Widget for TextEdit<'_> {
             let c = s.fill_color();
             ui.painter().fill(r.rect, corner, c.fade(1.0 + 0.4 * hov));
         } else if self.frame {
-            let mut m = ui.ctx.theme.regular;
-            m.blur = m.blur.max(4.0);
-            let mut g = Glass::new(r.rect, corner, m);
+            let mut g = Glass::new(r.rect, corner, ui.ctx.theme.regular);
             s = ui.ctx.prepare_glass(id, &mut g, !multi).surface();
             ui.painter().glass(&g);
         }

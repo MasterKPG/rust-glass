@@ -38,8 +38,11 @@ struct VOut {
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+    return corner(ii, quad_corner(vi));
+}
+
+fn corner(ii: u32, c: vec2f) -> VOut {
     let s = shapes[ii];
-    let c = quad_corner(vi);
     var lo = s.rect.xy;
     var hi = s.rect.zw;
     if (s.kind == LINE) {
@@ -63,6 +66,66 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
     o.pos = to_ndc(o.p);
     o.i = ii;
     return o;
+}
+
+// Large shapes are drawn in two parts. The middle is covered fully, by the
+// shape and by every mask over it, so it needs only the color. The renderer
+// adds it as a shape of its own right after the whole one, see `solid_part`.
+struct FlatOut {
+    @builtin(position) pos: vec4f,
+    @location(0) t: vec2f,
+    @location(1) @interpolate(flat) color: vec4f,
+    @location(2) @interpolate(flat) lod: f32,
+};
+
+@vertex
+fn vs_flat(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> FlatOut {
+    let s = shapes[ii];
+    let c = quad_corner(vi);
+    var o: FlatOut;
+    o.pos = to_ndc(mix(s.rect.xy, s.rect.zw, c));
+    o.t = mix(s.uv.xy, s.uv.zw, c);
+    o.color = s.color;
+    o.lod = -1.0;
+    if (s.kind == IMAGE) {
+        let whole = shapes[ii - 1u];
+        o.lod = image_lod(whole.uv, whole.rect.zw - whole.rect.xy);
+    }
+    return o;
+}
+
+@fragment
+fn fs_flat(in: FlatOut) -> @location(0) vec4f {
+    var color = in.color;
+    if (in.lod >= 0.0) {
+        color *= textureSampleLevel(image, samp, in.t, in.lod);
+    }
+    return vec4f(color.rgb * color.a, color.a);
+}
+
+// The rest: a strip around the middle.
+@vertex
+fn vs_ring(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+    let k = (vi / 2u) % 4u;
+    var c = vec2f(f32(k == 1u || k == 2u), f32(k >= 2u));
+    let whole = shapes[ii - 1u];
+    let hole = shapes[ii].rect;
+    if (vi % 2u == 0u) {
+        return corner(ii - 1u, c);
+    }
+    var o: VOut;
+    o.p = mix(hole.xy, hole.zw, c);
+    o.t = mix(whole.uv.xy, whole.uv.zw, (o.p - whole.rect.xy) / (whole.rect.zw - whole.rect.xy));
+    o.pos = to_ndc(o.p);
+    o.i = ii - 1u;
+    return o;
+}
+
+// The level of the image that has about one texel per pixel.
+fn image_lod(uv: vec4f, size: vec2f) -> f32 {
+    let texels = abs(uv.zw - uv.xy) * vec2f(textureDimensions(image));
+    let ratio = texels / max(size, vec2f(1.0));
+    return max(log2(max(max(ratio.x, ratio.y), 0.001)), 0.0);
 }
 
 // Coverage of a glyph blurred by a gaussian of `soft` pixels: 7 by 7 taps
@@ -149,10 +212,7 @@ fn fs(in: VOut) -> @location(0) vec4f {
             cov = edge_aa(d);
         }
         if (s.kind == IMAGE) {
-            let texels = abs(s.uv.zw - s.uv.xy) * vec2f(textureDimensions(image));
-            let ratio = texels / max(half * 2.0, vec2f(1.0));
-            let lod = max(log2(max(max(ratio.x, ratio.y), 0.001)), 0.0);
-            let t = textureSampleLevel(image, samp, in.t, lod);
+            let t = textureSampleLevel(image, samp, in.t, image_lod(s.uv, half * 2.0));
             color = vec4f(t.rgb * s.color.rgb, t.a * s.color.a);
         } else {
             let t = clamp(dot((p - s.rect.xy) / max(half * 2.0, vec2f(1.0)), s.uv.xy), 0.0, 1.0);

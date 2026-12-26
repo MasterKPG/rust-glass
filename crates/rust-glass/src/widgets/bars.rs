@@ -911,16 +911,17 @@ fn bar_glass(
     (clicked, surface, source)
 }
 
-/// Size and line width of an icon in a bar. Bar icons are bold: lines about
-/// 3 points wide, measured on iOS 27 Mail at 3x (the back chevron 20 points
-/// tall, the ellipsis dots 5.3 points wide and 8.3 apart, the magnifier 17.3
-/// points).
+/// Size and line width of an icon in a bar, with lines about 2 points wide.
+/// The sizes are those of iOS 27 Mail at 3x: the back chevron 20 points tall,
+/// the ellipsis dots 8.3 points apart, the magnifier 17.3 points. The
+/// recording has Bold Text on, so the lines follow the same symbols recorded
+/// without it, which are 0.63 as wide.
 pub(crate) fn glyph(icon: Icon) -> (f32, f32) {
     match icon {
-        Icon::ChevronLeft | Icon::ChevronRight => (27.4, 3.76),
-        Icon::Ellipsis => (29.3, 2.64),
-        Icon::Search => (21.6, 3.2),
-        _ => (25.0, 2.9),
+        Icon::ChevronLeft | Icon::ChevronRight => (27.4, 2.35),
+        Icon::Ellipsis => (29.3, Icon::STROKE),
+        Icon::Search => (21.6, 2.0),
+        _ => (25.0, 1.85),
     }
 }
 

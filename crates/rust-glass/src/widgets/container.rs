@@ -2,10 +2,11 @@
 //! merges, splits and morphs.
 //!
 //! Glass painted inside [`GlassContainer::show`] is collected and drawn when
-//! the container ends. Shapes that come closer than the container's spacing
-//! blend into each other like drops of liquid, and shapes further apart stay
-//! as they are. Glass that joins a [`GlassContainer::union`] becomes one
-//! shape around all of its members.
+//! the container ends. Pieces that rest beside each other keep their shapes
+//! at any distance. When a press or an animation brings two of them within
+//! half the container's spacing they flow together like drops of liquid and
+//! stay one drop until motion pulls them apart. Glass that joins a
+//! [`GlassContainer::union`] becomes one shape around all of its members.
 //!
 //! Every piece of glass in a container has an identity: [`Glass::id`], else
 //! the id its widget measures the backdrop with, else its place in the
@@ -17,10 +18,10 @@
 //! after it, such as an icon or a label, moves with the glass and fades with
 //! it.
 //!
-//! Glass that comes within half the spacing of its neighbour forms a liquid
-//! neck with it. When the two part, the neck stretches the sides that face
-//! each other until it snaps, and those sides spring back with a ripple, like
-//! two drops of water pulling apart.
+//! Glass that flows together reaches out for its neighbour with the side that
+//! faces it. When the two part, a neck stretches between those sides until it
+//! snaps, and they spring back with a ripple, like two drops of water pulling
+//! apart.
 //!
 //! ```
 //! # use rust_glass::prelude::*;
@@ -41,9 +42,10 @@ use std::hash::Hash;
 use crate::animation::{POINTS, Spring, SpringRect, Tuning};
 use crate::context::{Context, Id};
 use crate::geometry::{Rect, Vec2, vec2, within};
-use crate::material::{Glass, GlassShape};
+use crate::material::{Glass, GlassPart, GlassShape};
 use crate::paint::{Collected, Collector, ImageId, Paint, ShapeInst};
 use crate::ui::Ui;
+use crate::widgets::merge::Merge;
 
 /// Draws the glass of its content as one surface. See the
 /// [module](self) for how glass merges and morphs inside it.
@@ -59,9 +61,10 @@ impl GlassContainer {
         Self { id: Id::new(("glass container", Id::new(id).0)), spacing: Glass::DEFAULT_FUSE }
     }
 
-    /// Sets how close shapes come before they start to blend, in points. The
-    /// larger it is, the sooner they blend. The default is
-    /// [`Glass::DEFAULT_FUSE`].
+    /// Sets how far glass reaches for its neighbours, in points. Moving glass
+    /// flows into a neighbour closer than half of it, and glass that comes or
+    /// goes within it splits off its neighbour. Glass at rest keeps its shape
+    /// at any distance. The default is [`Glass::DEFAULT_FUSE`].
     pub fn spacing(mut self, spacing: f32) -> Self {
         self.spacing = spacing.max(0.0);
         self
@@ -115,8 +118,9 @@ struct Spare {
     lists: Vec<Vec<u32>>,
     ends: Vec<u32>,
     from: Vec<bool>,
-    targets: Vec<(u64, Rect)>,
-    held: Vec<[Option<f32>; 4]>,
+    /// The glass that stays: its key, where it is, and how far its widget moved
+    /// it since the frame before.
+    targets: Vec<(u64, Rect, Vec2)>,
     bonds: Vec<Bond>,
     group: Vec<usize>,
 }
@@ -144,10 +148,14 @@ struct Piece {
     leaving: Option<Option<u64>>,
     /// Seconds since the glass started to leave.
     gone_for: f32,
+    /// How far the neighbour it flows into moved since then, which takes the
+    /// glass along.
+    carried: Vec2,
     /// How far the left, right, top and bottom sides reach out of the
-    /// rectangle: a side stretches after a neighbour it parts from, and
-    /// ripples once the neck between them snaps.
-    sides: [Spring; 4],
+    /// rectangle for the neighbours the glass is one drop with.
+    sides: [f32; 4],
+    /// How far it blends with its neighbours, from 0 to 1.
+    blend: f32,
     /// The shapes its widget painted on it this frame, such as its icon, as
     /// indices into the layer's shapes.
     content: Vec<u32>,
@@ -158,13 +166,12 @@ struct Piece {
     shade: Spring,
 }
 
-/// Two pieces of glass joined by a neck.
+/// Two neighbours, and how far they are one drop.
 #[derive(Clone, Copy)]
 struct Bond {
     a: u64,
     b: u64,
-    /// How far apart they were in the frame before, past the thinnest neck.
-    apart: f32,
+    merge: Merge,
 }
 
 impl Piece {
@@ -181,7 +188,7 @@ impl Piece {
         self.layer == other.layer
             && self.clip == other.clip
             && self.mask == other.mask
-            && self.glass.material == other.glass.material
+            && self.glass.at_rest() == other.glass.at_rest()
     }
 }
 
@@ -203,19 +210,10 @@ const FADE_AFTER: f32 = 0.16;
 /// this spring, the one Apple's renderer fades matched glass with.
 const SHADE: Tuning = Tuning::new(0.28, 1.0);
 
-/// The spring a side settles on once the neck to its neighbour snaps. It
-/// bounces, so the side overshoots into the drop and back: the ripple.
-const RIPPLE: Tuning = Tuning::new(0.50, 0.40);
-
-/// Two pieces closer than this share of the spacing form a neck: the blend
-/// in the shader bridges a gap up to half of its width.
+/// Moving pieces closer than this share of the spacing flow together.
 const JOIN: f32 = 0.5;
 
-/// While two pieces part, their sides stretch so the gap between them stays
-/// this share of the spacing, which keeps a thin neck between them.
-const NECK: f32 = 0.4;
-
-/// A side stretches at most this share of the spacing before the neck snaps.
+/// A side reaches at most this share of the spacing for its neighbour.
 const STRETCH: f32 = 0.3;
 
 /// Below this, glass that fades out is gone.
@@ -233,13 +231,22 @@ fn finish(ctx: &mut Context, id: Id, spacing: f32, mut state: State, mut items: 
     pieces(&mut now, &mut items, &ctx.paint, &mut s);
 
     // Glass that is still there, or new.
+    s.targets.clear();
     for p in &mut now {
+        let mut by = Vec2::ZERO;
         match state.pieces.iter().position(|old| old.key == p.key) {
             Some(i) => {
                 let mut old = state.pieces.swap_remove(i);
                 p.motion = old.motion;
+                if old.leaving.is_none() {
+                    // It moves relative to its place, which a scrolling page or
+                    // a new layout takes with it.
+                    by = p.rect.center() - old.rect.center();
+                    if let Some(m) = &mut p.motion {
+                        m.follow(old.rect, p.rect);
+                    }
+                }
                 p.presence = old.presence;
-                p.sides = old.sides;
                 p.shade = old.shade;
                 // Reuse the memory of the copy.
                 old.kept.clear();
@@ -248,6 +255,7 @@ fn finish(ctx: &mut Context, id: Id, spacing: f32, mut state: State, mut items: 
             None if !fresh => p.presence = Spring::new(0.0),
             None => {}
         }
+        s.targets.push((p.key, p.rect, by));
     }
     if !fresh {
         // New glass near glass that was there splits off it. New glass next
@@ -306,7 +314,7 @@ fn finish(ctx: &mut Context, id: Id, spacing: f32, mut state: State, mut items: 
 
     // Motion.
     let (arrive, depart) = (ctx.tuning(ARRIVE), ctx.tuning(DEPART));
-    let (form, ripple, shade) = (ctx.tuning(FORM), ctx.tuning(RIPPLE), ctx.tuning(SHADE));
+    let (form, shade) = (ctx.tuning(FORM), ctx.tuning(SHADE));
     let dt = ctx.dt;
     let mut moving = false;
     for p in &mut now {
@@ -321,18 +329,28 @@ fn finish(ctx: &mut Context, id: Id, spacing: f32, mut state: State, mut items: 
         moving |= p.presence.step(1.0, form, dt);
     }
     let targets = &mut s.targets;
-    targets.clear();
-    targets.extend(now.iter().map(|p| (p.key, p.base())));
+    for (t, p) in targets.iter_mut().zip(&now) {
+        t.1 = p.base();
+    }
     leaving.retain_mut(|p| {
+        (p.sides, p.blend) = ([0.0; 4], 0.0);
         p.gone_for += dt;
         if p.shade.value > 0.0 {
             moving |= p.shade.step(0.0, shade, dt);
         }
-        let into = p.leaving.flatten().and_then(|k| targets.iter().find(|t| t.0 == k).map(|t| t.1));
+        let into = p.leaving.flatten().and_then(|k| targets.iter().find(|t| t.0 == k));
+        let into = into.map(|&(_, to, by)| {
+            p.carried += by;
+            if let Some(m) = &mut p.motion {
+                m.follow(p.rect, p.rect.translate(by));
+            }
+            to
+        });
         match (&mut p.motion, into) {
             (Some(m), Some(to)) => {
                 // Springs into the neighbour until it is part of it.
-                let going = m.step_within(tucked(p.rect, to), depart, depart, dt, POINTS);
+                let going =
+                    m.step_within(tucked(p.rect.translate(p.carried), to), depart, depart, dt, POINTS);
                 let formed =
                     p.gone_for < FADE_AFTER || (p.presence.step(0.0, form, dt) && p.presence.value > GONE);
                 moving |= going || formed;
@@ -348,57 +366,49 @@ fn finish(ctx: &mut Context, id: Id, spacing: f32, mut state: State, mut items: 
         }
     });
 
-    // Necks: the sides of two pieces that part stretch after each other
-    // until the neck between them snaps, then ripple back.
-    let reach = if ctx.theme.reduce_motion { 0.0 } else { STRETCH * spacing };
+    // Neighbours flow together and part. The sides that face each other meet
+    // half way as they do.
+    let (join, flow, stretch) = match ctx.theme.reduce_motion {
+        true => (0.0, 0.0, 0.0),
+        false => (JOIN * spacing, spacing, STRETCH * spacing),
+    };
     let count = now.len() + leaving.len();
-    let (held, bonds) = (&mut s.held, &mut s.bonds);
-    held.clear();
-    held.resize(count, [None; 4]);
+    let bonds = &mut s.bonds;
     bonds.clear();
-    {
-        let n = now.len();
-        let at = |i: usize| if i < n { &now[i] } else { &leaving[i - n] };
-        for i in 0..count {
-            for j in i + 1..count {
-                if !at(i).joins(at(j)) {
-                    continue;
-                }
-                let (a, b) = (at(i).base(), at(j).base());
-                let gap = a.distance(&b);
-                let apart = gap - NECK * spacing;
-                let (ka, kb) = (at(i).key, at(j).key);
-                let before =
-                    state.bonds.iter().find(|o| (o.a == ka && o.b == kb) || (o.a == kb && o.b == ka));
-                let bonded = match before {
-                    None => gap < JOIN * spacing,
-                    // A neck holds while it closes, and while it stretches
-                    // no further than the sides reach.
-                    Some(o) => apart * 0.5 <= reach && (apart > o.apart + 1e-4 || gap < JOIN * spacing),
-                };
-                if !bonded {
-                    continue;
-                }
-                bonds.push(Bond { a: ka, b: kb, apart });
-                if before.is_some() && apart > 0.0 && reach > 0.0 {
-                    for (k, side) in [(i, facing(a, b)), (j, facing(b, a))] {
-                        let h = &mut held[k][side];
-                        *h = Some(h.unwrap_or(0.0).max(apart * 0.5));
-                    }
-                }
+    for i in 0..count {
+        for j in i + 1..count {
+            let n = now.len();
+            let at = |i: usize| if i < n { &now[i] } else { &leaving[i - n] };
+            if !at(i).joins(at(j)) {
+                continue;
             }
-        }
-    }
-    for (p, held) in now.iter_mut().chain(leaving.iter_mut()).zip(held.iter()) {
-        for (s, h) in p.sides.iter_mut().zip(held) {
-            match *h {
-                Some(v) => {
-                    // Follows the neighbour, and keeps its speed for the snap.
-                    s.velocity = if dt > 0.0 { (v - s.value) / dt } else { 0.0 };
-                    moving |= v != s.value;
-                    s.value = v;
+            let (a, b, ka, kb) = (at(i).base(), at(j).base(), at(i).key, at(j).key);
+            let gap = a.distance(&b);
+            let before = state.bonds.iter().find(|o| (o.a == ka && o.b == kb) || (o.a == kb && o.b == ka));
+            let mut merge = before.map_or_else(|| Merge::new(gap), |o| o.merge);
+            let tune = |t| ctx.tuning(t);
+            // Glass on its way out is one drop with the neighbour it flows
+            // into and with the glass that flows there with it, from the
+            // moment it sets off. It passes everything else by.
+            let (hi, hj) = (at(i).leaving.flatten(), at(j).leaving.flatten());
+            moving |= if hi == Some(kb) || hj == Some(ka) || (hi.is_some() && hi == hj) {
+                merge.step(gap, 0.0, flow, tune, dt)
+            } else if at(i).leaving.is_some() || at(j).leaving.is_some() {
+                merge.part(gap, tune, dt)
+            } else {
+                merge.step(gap, at(i).rect.distance(&at(j).rect), join, tune, dt)
+            };
+            if gap >= spacing && merge.amount() == 0.0 {
+                continue;
+            }
+            bonds.push(Bond { a: ka, b: kb, merge });
+            let reach = merge.amount() * (gap * 0.5).min(stretch);
+            for (k, side) in [(i, facing(a, b)), (j, facing(b, a))] {
+                let p = if k < n { &mut now[k] } else { &mut leaving[k - n] };
+                if reach.abs() > p.sides[side].abs() {
+                    p.sides[side] = reach;
                 }
-                None => moving |= s.step_within(0.0, ripple, dt, POINTS),
+                p.blend = p.blend.max(merge.blend());
             }
         }
     }
@@ -408,7 +418,8 @@ fn finish(ctx: &mut Context, id: Id, spacing: f32, mut state: State, mut items: 
     }
     carry_content(ctx, &mut now, &leaving);
 
-    // Glass that comes close blends into one draw.
+    // Glass that lies close is one draw, whether or not it blends, so nothing
+    // changes in the frame it starts to.
     let n = now.len();
     let at = |i: usize| if i < n { &now[i] } else { &leaving[i - n] };
     let group = &mut s.group;
@@ -423,7 +434,7 @@ fn finish(ctx: &mut Context, id: Id, spacing: f32, mut state: State, mut items: 
     }
     for i in 0..count {
         for j in i + 1..count {
-            if at(i).joins(at(j)) && at(i).shown().distance(&at(j).shown()) < spacing {
+            if at(i).joins(at(j)) && near(at(i), at(j), spacing) {
                 let (a, b) = (root(group, i), root(group, j));
                 group[a.max(b)] = a.min(b);
             }
@@ -515,8 +526,8 @@ fn tucked(rect: Rect, into: Rect) -> Rect {
 
 /// `rect` with its sides moved out by `sides`. Like a drop it keeps its
 /// area: stretched one way, it gets thinner the other way.
-fn stretched(rect: Rect, sides: &[Spring; 4]) -> Rect {
-    let [l, r, t, b] = sides.map(|s| s.value);
+fn stretched(rect: Rect, sides: &[f32; 4]) -> Rect {
+    let [l, r, t, b] = *sides;
     if l == 0.0 && r == 0.0 && t == 0.0 && b == 0.0 {
         return rect;
     }
@@ -598,7 +609,9 @@ fn pieces(out: &mut Vec<Piece>, items: &mut Vec<Collected>, paint: &Paint, spare
             presence: Spring::new(1.0),
             leaving: None,
             gone_for: 0.0,
-            sides: [Spring::new(0.0); 4],
+            carried: Vec2::ZERO,
+            sides: [0.0; 4],
+            blend: 0.0,
             content: owned,
             kept: Vec::new(),
             shade: Spring::new(1.0),
@@ -616,6 +629,12 @@ fn nearest(pieces: &[Piece], i: usize, spacing: f32, eligible: impl Fn(usize) ->
         .filter(|&(_, d)| d < spacing)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(j, _)| j)
+}
+
+/// Whether two pieces are drawn together: they lie within the spacing, or
+/// are still one drop.
+fn near(a: &Piece, b: &Piece, spacing: f32) -> bool {
+    a.base().distance(&b.base()) < spacing || a.shown().distance(&b.shown()) <= 0.0
 }
 
 fn strongest(a: Option<(Vec2, f32)>, b: Option<(Vec2, f32)>) -> Option<(Vec2, f32)> {
@@ -655,15 +674,38 @@ fn draw<'a>(ctx: &mut Context, members: impl Iterator<Item = &'a Piece> + Clone,
         // so the blend in the shader leaves them as they are and only
         // bridges the gaps between them.
         glass.fuse = spacing;
-        let mut presence = glass.presence;
-        for p in members.filter(|p| !std::ptr::eq(*p, lead)) {
+        // Every piece keeps its own press. The element has the optics of the
+        // strongest one, and each shape its share of them.
+        let rest = lead.glass.at_rest();
+        let raised = |p: &Piece| {
+            let m = &p.glass.material;
+            (m.refraction / rest.refraction.max(1e-3), m.shadow / rest.shadow.max(1e-3))
+        };
+        let most = members.clone().map(raised).fold((1.0f32, 1.0f32), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+        glass.material = rest;
+        glass.material.refraction *= most.0;
+        glass.material.shadow *= most.1;
+        glass.shapes.clear();
+        glass.parts.clear();
+        for p in std::iter::once(lead).chain(members.filter(|p| !std::ptr::eq(*p, lead))) {
             let g = shown_glass(p);
+            let (refraction, shadow) = raised(p);
+            // Glass of several shapes keeps its own blend between them.
+            let own = if g.shapes.len() > 1 { (g.fuse / spacing.max(1e-3)).min(1.0) } else { 0.0 };
+            let part = GlassPart {
+                fuse: p.blend.max(own),
+                refraction: if rest.refraction > 0.0 { refraction / most.0 } else { 1.0 },
+                shadow: if rest.shadow > 0.0 { shadow / most.1 } else { 1.0 },
+                brightness: g.brightness,
+                glow: g.glow,
+            };
+            glass.parts.extend(g.shapes.iter().map(|_| part));
             glass.shapes.extend(g.shapes.iter().copied());
-            presence = presence.max(g.presence);
+            glass.presence = glass.presence.max(g.presence);
             glass.brightness = glass.brightness.max(g.brightness);
             glass.glow = strongest(glass.glow, g.glow);
         }
-        glass.presence = presence;
+        spread_light(&mut glass.parts);
     }
     let slot = lead.slots.iter().copied().min();
     if let Some(outer) = ctx.paint.collect.last_mut() {
@@ -690,6 +732,24 @@ fn draw<'a>(ctx: &mut Context, members: impl Iterator<Item = &'a Piece> + Clone,
     match slot {
         Some(s) => painter.glass_into(s, &glass),
         None => painter.glass(&glass),
+    }
+}
+
+/// Lets the light of a press run over into the glass it is one drop with.
+fn spread_light(parts: &mut [GlassPart]) {
+    let Some(from) = parts.iter().copied().max_by(|a, b| {
+        let light = |p: &GlassPart| p.glow.map_or(0.0, |g| g.1);
+        light(a).total_cmp(&light(b))
+    }) else {
+        return;
+    };
+    let Some((at, light)) = from.glow else { return };
+    for p in parts {
+        let light = light * p.fuse.min(from.fuse);
+        if light > p.glow.map_or(0.0, |g| g.1) {
+            p.glow = Some((at, light));
+            p.brightness = p.brightness.max(from.brightness * p.fuse.min(from.fuse));
+        }
     }
 }
 
@@ -819,16 +879,79 @@ mod tests {
         assert!((d[1].0 - FAR.center()).length() < 0.01 && d[1].1 < 0.5);
     }
 
+    /// How far each shape of the first glass drawn blends with the others.
+    fn blends(ctx: &Context) -> Vec<f32> {
+        let d = &ctx.paint.data;
+        let g = &d.glasses[0];
+        let shapes = g.shape_start as usize..(g.shape_start + g.shape_count) as usize;
+        d.gshapes[shapes].iter().map(|s| s.fuse).collect()
+    }
+
     #[test]
     fn glass_at_rest_keeps_its_shape() {
-        // Within the spacing but further apart than half of it: no neck and
-        // no pull towards each other.
-        let mut ctx = Context::new();
-        let b = A.translate(vec2(A.width() + 8.0, 0.0));
-        for _ in 0..3 {
-            let drawn = frame(&mut ctx, &[(1, A, None), (2, b, None)]);
-            assert!(near(drawn[0].0[0], A) && near(drawn[0].0[1], b));
+        // However close it lies: no neck and no pull towards each other.
+        for gap in [0.5, 2.0, 5.0, 8.0] {
+            let mut ctx = Context::new();
+            let b = A.translate(vec2(A.width() + gap, 0.0));
+            for _ in 0..3 {
+                let drawn = frame(&mut ctx, &[(1, A, None), (2, b, None)]);
+                assert!(near(drawn[0].0[0], A) && near(drawn[0].0[1], b));
+                assert_eq!(blends(&ctx), [0.0, 0.0]);
+            }
+            assert!(!ctx.wants_repaint());
         }
+    }
+
+    #[test]
+    fn a_press_merges_close_glass_and_the_release_parts_it_without_a_jump() {
+        use crate::widgets::press::PressEffect;
+        let mut ctx = Context::new();
+        let mut press = Spring::new(0.0);
+        let mut last: Option<(Vec<[f32; 4]>, Vec<f32>)> = None;
+        let mut merged = 0.0f32;
+        for i in 0..240 {
+            let held = (30..120).contains(&i);
+            press.step(held as u32 as f32, Tuning::new(0.24, 0.78), 1.0 / 60.0);
+            let t = ctx.time + 1.0 / 60.0;
+            ctx.begin_frame(vec2(800.0, 600.0), 1.0, t, &[]);
+            region(&mut ctx, "page", rect(0.0, 0.0, 800.0, 600.0), |ui| {
+                GlassContainer::new("c").spacing(12.0).show(ui, |ui| {
+                    let m = ui.ctx.theme.regular;
+                    let effect = PressEffect {
+                        rect: NEXT.expand(3.5 * press.value),
+                        scale: 1.0,
+                        amount: press.value,
+                        hover: 0.0,
+                        bend: 0.0,
+                        glow: None,
+                    };
+                    let mut pressed = Glass::new(effect.rect, Corner::Capsule, m).id(2);
+                    effect.apply(&mut pressed);
+                    ui.painter().glass(&Glass::new(A, Corner::Capsule, m).id(1));
+                    ui.painter().glass(&pressed);
+                });
+            });
+            ctx.end_frame();
+            let d = &ctx.paint.data;
+            assert_eq!(d.glasses.len(), 1, "one surface in every frame");
+            let shapes: Vec<_> =
+                d.gshapes.iter().map(|s| [s.center[0], s.center[1], s.half[0], s.half[1]]).collect();
+            let now = (shapes, blends(&ctx));
+            if let Some(last) = &last {
+                for (a, b) in now.0.iter().flatten().zip(last.0.iter().flatten()) {
+                    assert!((a - b).abs() < 1.2, "a side jumps from {b} to {a} in frame {i}");
+                }
+                for (a, b) in now.1.iter().zip(&last.1) {
+                    assert!((a - b).abs() < 0.4, "the blend jumps from {b} to {a} in frame {i}");
+                }
+            }
+            if i == 119 {
+                merged = now.1[0];
+            }
+            last = Some(now);
+        }
+        assert_eq!(merged, 1.0, "one drop while held");
+        assert_eq!(blends(&ctx), [0.0, 0.0], "two pieces again");
         assert!(!ctx.wants_repaint());
     }
 
@@ -844,15 +967,15 @@ mod tests {
             });
             b.min.x - s.unwrap().min.x
         };
-        frame(&mut ctx, &[(1, A, None), (2, at(2.0), None)]);
-        let (mut stretched, mut gap) = (0.0f32, 2.0);
+        frame(&mut ctx, &[(1, A, None), (2, at(0.0), None)]);
+        let (mut stretched, mut rippled, mut gap) = (0.0f32, 0.0f32, 0.0);
         while gap < 20.0 {
             gap += 0.5;
             let drawn = frame(&mut ctx, &[(1, A, None), (2, at(gap), None)]);
             stretched = stretched.max(side(&drawn, at(gap)));
+            rippled = rippled.min(side(&drawn, at(gap)));
         }
-        assert!(stretched > 1.0, "the side follows A while the neck holds");
-        let mut rippled = 0.0f32;
+        assert!(stretched > 0.5, "the side follows A while the neck holds");
         for _ in 0..150 {
             let drawn = frame(&mut ctx, &[(1, A, None), (2, at(gap), None)]);
             rippled = rippled.min(side(&drawn, at(gap)));
@@ -898,6 +1021,79 @@ mod tests {
         while frame(&mut ctx, &[(1, A, None)])[0].0.len() == 2 {
             frames += 1;
             assert!(frames < 120, "never merged");
+        }
+    }
+
+    /// Four pieces in a row `gap` points apart inside a container of
+    /// `spacing`, the last two only while `more`. Returns the shapes with
+    /// their blend in the order of the draw.
+    fn row(ctx: &mut Context, gap: f32, spacing: f32, more: bool) -> Vec<(Rect, f32)> {
+        let t = ctx.time + 1.0 / 60.0;
+        ctx.begin_frame(vec2(800.0, 600.0), 1.0, t, &[]);
+        region(ctx, "page", rect(0.0, 0.0, 800.0, 600.0), |ui| {
+            GlassContainer::new("c").spacing(spacing).show(ui, |ui| {
+                for i in 0..if more { 4 } else { 2 } {
+                    let m = ui.ctx.theme.regular;
+                    let r = A.translate(vec2((A.width() + gap) * i as f32, 0.0));
+                    ui.painter().glass(&Glass::new(r, Corner::Capsule, m).id(i));
+                }
+            });
+        });
+        ctx.end_frame();
+        let shapes = ctx.paint.data.gshapes.iter();
+        shapes
+            .map(|s| {
+                let size = vec2(s.half[0], s.half[1]) * 2.0;
+                (Rect::from_center_size(vec2(s.center[0], s.center[1]), size), s.fuse)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn leaving_glass_joins_only_the_neighbour_it_flows_into() {
+        for (gap, spacing) in [(4.0, 16.0), (10.0, 16.0), (10.0, 24.0), (10.0, 40.0), (2.0, 40.0)] {
+            let mut ctx = Context::new();
+            for _ in 0..3 {
+                row(&mut ctx, gap, spacing, true);
+            }
+            let mut joined_at = None;
+            for i in 0..200 {
+                let drawn = row(&mut ctx, gap, spacing, false);
+                // The first piece takes no part, in any frame.
+                let first = drawn.iter().find(|s| near(s.0, A)).copied();
+                assert_eq!(first.map(|s| s.1), Some(0.0), "gap {gap}, spacing {spacing}, frame {i}");
+                // The liquid is there before the outlines cross.
+                if drawn.len() == 4 && joined_at.is_none() && drawn[2].0.distance(&drawn[1].0) <= 0.0 {
+                    joined_at = Some(drawn[2].1);
+                }
+            }
+            assert!(gap < 4.0 || joined_at.unwrap() > 0.5, "gap {gap}, spacing {spacing}: {joined_at:?}");
+            assert_eq!(row(&mut ctx, gap, spacing, false).len(), 2);
+            assert!(!ctx.wants_repaint());
+        }
+    }
+
+    #[test]
+    fn glass_that_comes_and_goes_moves_along_with_its_page() {
+        // The same motion on a page at rest and on one that scrolls.
+        let run = |speed: f32| {
+            let mut ctx = Context::new();
+            let mut seen = Vec::new();
+            for i in 0..120 {
+                let by = vec2(0.0, speed * i as f32);
+                let mut rects = vec![(1, A.translate(by), None)];
+                if (3..60).contains(&i) {
+                    rects.push((2, NEXT.translate(by), None));
+                }
+                let drawn = frame(&mut ctx, &rects);
+                let shapes = drawn.iter().flat_map(|d| d.0.iter());
+                seen.push(shapes.map(|r| r.translate(-by)).collect::<Vec<_>>());
+            }
+            seen
+        };
+        for (i, (still, moved)) in run(0.0).iter().zip(&run(3.0)).enumerate() {
+            assert_eq!(still.len(), moved.len(), "frame {i}");
+            assert!(still.iter().zip(moved).all(|(a, b)| near(*a, *b)), "frame {i}: {still:?} {moved:?}");
         }
     }
 

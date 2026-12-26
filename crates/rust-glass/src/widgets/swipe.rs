@@ -155,7 +155,7 @@ impl Shown {
     fn paint(&self, p: &mut Painter) {
         let ink = self.ink.clamp(0.0, 1.0);
         p.fill(self.rect, Corner::Capsule, self.color.fade(ink));
-        p.icon_with_stroke(self.icon_at, 24.0 * self.scale, self.icon, Color::white(0.96).fade(ink), 2.2);
+        p.icon(self.icon_at, 24.0 * self.scale, self.icon, Color::white(0.96).fade(ink));
     }
     fn moved(mut self, by: Vec2) -> Self {
         self.rect = self.rect.translate(by);

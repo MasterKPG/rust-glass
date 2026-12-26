@@ -53,6 +53,8 @@ pub const GROUPS: &[(&str, &[Field])] = &[
         "Frost",
         fields![
             "Blur" blur => 0.0..24.0,
+            "Haze" haze => 0.0..1.0,
+            "Haze radius" haze_radius => 0.0..60.0,
             "Saturation" saturation => 0.0..2.5,
             "Light floor" light_range.0 => 0.0..1.0,
             "Light ceiling" light_range.1 => 0.0..1.0,
@@ -610,6 +612,8 @@ mod tests {
             corner_dispersion: _,
             across_dispersion: _,
             blur: _,
+            haze: _,
+            haze_radius: _,
             magnify: _,
             light_range: _,
             dark_range: _,
@@ -633,7 +637,7 @@ mod tests {
             glass_tint_response: _,
             liquidity: _,
         } = m;
-        // 33 fields: 29 numbers, three pairs and the tint.
-        assert_eq!(numbers, 32);
+        // 35 fields: 31 numbers, three pairs and the tint.
+        assert_eq!(numbers, 34);
     }
 }

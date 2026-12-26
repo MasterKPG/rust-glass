@@ -62,9 +62,9 @@ impl Widget for Checkbox<'_> {
         if k > 0.02 {
             let a = (k / 0.4).min(1.0);
             let b2 = ((k - 0.4) / 0.6).clamp(0.0, 1.0);
-            p.line(p0, p0.lerp(p1, a), 2.3, Color::WHITE);
+            p.line(p0, p0.lerp(p1, a), 2.0, Color::WHITE);
             if b2 > 0.0 {
-                p.line(p1, p1.lerp(p2, b2), 2.3, Color::WHITE);
+                p.line(p1, p1.lerp(p2, b2), 2.0, Color::WHITE);
             }
         }
         p.text(vec2(r.rect.min.x + b + 9.0, r.rect.center().y - l.size.y * 0.5), &l, tc);

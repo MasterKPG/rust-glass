@@ -791,7 +791,7 @@ fn configure(ctx: &mut Context) {
 | --- | --- | --- |
 | `dark` | `false` | Dark content and dark glass. |
 | `accent` | `Color::BLUE` | Prominent buttons, links, focus rings. |
-| `glass_tint` | `0.35` | 0 is the clearest glass, 1 is fully tinted. Also sets how clear the lifted lenses are. |
+| `glass_tint` | `0.35` | 0 is the clearest glass, 1 is fully tinted. Sets how much haze lies over the backdrop, how solid the glass is, and how clear the lifted lenses are. |
 | `adaptive` | `false` | Small glass switches between light and dark with its backdrop, instead of following `dark`. |
 | `reduce_transparency` | `false` | Denser surfaces. |
 | `reduce_motion` | `false` | No overshoot. |
@@ -860,8 +860,9 @@ fn toolbar(ctx: &mut Context) {
 Parameters that change the look the most:
 
 - `refraction` and `depth`: how far the edge bends light, and how wide the bent zone is.
-- `dispersion`: color fringes, as a fraction of the bend.
+- `dispersion`: color fringes, as a fraction of the bend. Bars and buttons have none at rest, as on iOS 27; the drop held over a tab bar has the rainbow.
 - `blur`: blur radius of the backdrop.
+- `haze` and `haze_radius`: how much of a second, widely blurred picture lies over the backdrop, and how wide its blur is. The haze takes away the contrast so labels stay readable, while the sharp picture still shows the bend at the edge.
 - `light_range` and `dark_range`: the brightness range the backdrop is mapped into. A narrow range near white keeps dark text legible over anything.
 - `range_slope`: how fast the brightness follows the backdrop within that range, for light and dark glass. A steep slope gives dark content the contrast, a gentle one bright content, and 0 fills the range evenly.
 - `saturation`: how much of the color behind the glass passes through. 1 is all of it.
@@ -877,7 +878,7 @@ Glass is light or dark with `theme.dark`, over any backdrop. `Glass::darkness` s
 
 ### Glass containers
 
-Glass drawn inside a `GlassContainer` is drawn as one surface. Glass further apart than half its spacing keeps its own shape; closer than that, a liquid neck bridges the gap where the two face each other. When they part again, the neck stretches the facing sides until it snaps, and they spring back with a ripple, like drops of water. Glass that comes or goes within the spacing splits off its neighbour or springs back into it. Glass further away forms and fades on its own. Icons and labels on the glass move and fade with it.
+Glass drawn inside a `GlassContainer` is drawn as one surface. At rest every piece keeps its own shape, however close it is to the next. When a press or an animation brings two pieces closer than half the spacing, they flow together into one drop and stay one drop until motion pulls them apart. Then the drop splits, and the sides that let go spring back with a ripple. Glass that comes or goes within the spacing splits off its neighbour or springs back into it. Glass further away forms and fades on its own. Icons and labels on the glass move and fade with it.
 
 ```rust
 use rust_glass::prelude::*;
@@ -905,8 +906,8 @@ Glass keeps its identity from frame to frame through the id its widget gives it.
 
 1. The scene is drawn into a texture. Before a pass with glass, the area behind the glass is copied and scaled down into a chain of smaller copies for blurring.
 2. A shader computes the distance to the outline of each glass shape. Shapes of one element blend into each other only where their outlines face each other, so they stay round until they come close.
-3. Near the outline the shader samples the backdrop further inwards, along the curve of a rounded bevel. Red bends a little more than blue.
-4. Blur mixes two levels of the scaled copies, so its radius can animate smoothly. Large blurred glass draws its inside at half resolution.
+3. Near the outline the shader samples the backdrop further inwards, along the curve of a rounded bevel. Where the material has dispersion, red bends a little more than blue.
+4. Blur mixes two levels of the scaled copies, so its radius can animate smoothly. The haze of bars and buttons mixes in a wider blur from the last levels. Large blurred glass draws its inside at half resolution.
 5. Rim light, edge, glow and shadow come from the same distance.
 6. Draws that do not overlap share a pass, so a page with dozens of glass elements needs only a few passes.
 7. Only the parts of the window that changed are drawn again, in up to four areas. The backdrops of every pass are kept for the next frame.

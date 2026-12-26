@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use bytemuck::{Pod, Zeroable};
 
-use crate::paint::{Cmd, DrawData, GShapeInst, GlassInst, ImageId, MaskInst, ShapeInst};
+use crate::paint::{Cmd, DrawData, GShapeInst, GlassInst, IMAGE, ImageId, MaskInst, RRECT, ShapeInst};
 use crate::text::{ATLAS_SIZE, SPRITE_ATLAS_SIZE, TextEngine};
 
 const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
@@ -302,25 +302,15 @@ impl Px {
     }
 }
 
-/// A rectangle of the scene captured for glass to read, and the first level
-/// of the blur chain its glass reads. A capture that starts at level 1 skips
-/// the full size copy: its first level is filtered from the scene directly.
-#[derive(Clone, Copy, Debug)]
-struct Capture {
-    rect: Px,
-    first: u32,
-}
-
-/// Adds `c` to a list of captures, merged with the ones it touches. Glass far
+/// Adds `r` to a list of captures, merged with the ones it touches. Glass far
 /// apart gets separate captures, so two small controls in opposite corners do
 /// not copy the whole window between them.
-fn add_capture(list: &mut Vec<Capture>, c: Capture) {
-    let mut c = c;
-    while let Some(i) = list.iter().position(|o| o.rect.grow(PAD as f32).intersects(&c.rect)) {
-        let o = list.swap_remove(i);
-        c = Capture { rect: c.rect.union(&o.rect), first: c.first.min(o.first) };
+fn add_capture(list: &mut Vec<Px>, r: Px) {
+    let mut r = r;
+    while let Some(i) = list.iter().position(|o| o.grow(PAD as f32).intersects(&r)) {
+        r = r.union(&list.swap_remove(i));
     }
-    list.push(c);
+    list.push(r);
 }
 
 /// The texels of blur level `lod` that a capture from `lo` to `hi` (full size
@@ -347,32 +337,37 @@ fn level_span(lo: u32, hi: u32, size: u32, lod: u32) -> (u32, u32) {
     (lo, hi.max(lo))
 }
 
-/// The first level of the blur chain a glass element reads: 1 for glass
-/// blurred by enough that the shader never reads the sharp backdrop, and 0
-/// for clear glass. `probe` is the rectangle its backdrop is measured in, if
-/// it is measured.
-fn first_level(g: &GlassInst, probe: Option<[f32; 4]>) -> u32 {
+/// Whether a glass element reads the sharp backdrop. Glass blurred by enough
+/// reads only the blur chain, which is filtered from the scene without a full
+/// size copy.
+fn reads_sharp(g: &GlassInst) -> bool {
     // Every lookup of the shader blurs by at least 0.45 of the radius, at the
     // rim, and only a blur under 4 / 3 pixels reads the sharp level.
-    if g.blur * 0.45 < 1.5 {
-        return 0;
-    }
-    // The measurement reads the sharp level for rectangles under 16 pixels.
-    match probe {
-        Some(r) if (r[2] - r[0]).max(r[3] - r[1]) < 16.0 => 0,
-        _ => 1,
-    }
+    g.blur * 0.45 < 1.5
 }
 
+/// Whether the measurement of a rectangle reads the sharp backdrop, as it does
+/// for rectangles under 16 pixels.
+fn measures_sharp(r: &[f32; 4]) -> bool {
+    (r[2] - r[0]).max(r[3] - r[1]) < 16.0
+}
+
+/// The constants of `sample_haze` in glass.wgsl.
+const HAZE_STEP: f32 = 0.6;
+const HAZE_BLUR: f32 = 0.8;
+
 /// The mip level a glass element reads its blur from, and how far around its
-/// body it reads the backdrop.
-fn glass_reach(g: &GlassInst, b: &Px, probe: bool, ppp: f32) -> (u32, f32) {
+/// body it reads the backdrop and the sharp level of it.
+fn glass_reach(g: &GlassInst, b: &Px, probe: bool, ppp: f32) -> (u32, f32, f32) {
     let half = (b.x1 - b.x0).min(b.y1 - b.y0) * 0.5;
     // How far the lens moves a sample away from the pixel: the outward bend,
     // the inner bend where its side flips, and the pinch, all spread by the
     // rainbow of dispersion.
     let bend = (g.outer_amount + g.inner_amount + 1.6 * g.pinch) * (1.0 + g.dispersion.abs());
     let mut r = g.blur;
+    if g.haze > 0.0 {
+        r = r.max(HAZE_BLUR * g.haze_radius);
+    }
     if bend > 0.0 {
         // Where the lens bends steeply the shader blurs by up to 6 pixels
         // more, so the rim of clear glass does not alias.
@@ -396,8 +391,9 @@ fn glass_reach(g: &GlassInst, b: &Px, probe: bool, ppp: f32) -> (u32, f32) {
     // edge of a capture, and glass must not see what lies beyond it.
     // Glass that shrinks what it shows reads further out than its body.
     let shrink = (b.x1 - b.x0).max(b.y1 - b.y0) * 0.5 * (1.0 / g.magnify.max(0.05) - 1.0).max(0.0);
-    let reach = 4.0 * (1u32 << lod) as f32 + g.inner_height * 0.8 + bend + shrink + 6.0 * ppp;
-    (lod, reach)
+    let haze = if g.haze > 0.0 { HAZE_STEP * g.haze_radius } else { 0.0 };
+    let sharp = 4.0 + g.inner_height * 0.8 + bend + shrink + 6.0 * ppp;
+    (lod, sharp + 4.0 * (1u32 << lod) as f32 + haze, sharp)
 }
 
 /// The inside of a glass element that can be drawn at half resolution, in
@@ -418,6 +414,61 @@ fn interior(data: &DrawData, g: &GlassInst, ppp: f32) -> Option<Px> {
         y1: (s.center[1] + s.half[1] - inset).floor(),
     };
     (r.x1 - r.x0 >= HALF_MIN && r.y1 - r.y0 >= HALF_MIN).then_some(r)
+}
+
+/// The smallest side of a shape's middle worth a draw of its own, in pixels.
+const SOLID_MIN: f32 = 96.0;
+
+/// How far the corners of a rounded rectangle reach into its box, with the
+/// pixels its edge fades over.
+fn corner_inset(radius: [f32; 2], power: f32) -> f32 {
+    // A superellipse crosses the diagonal at 2^(-1 / power) of its radius.
+    2.0 + radius[0].max(radius[1]) * (1.0 - 0.5f32.powf(1.0 / power.max(1.0)))
+}
+
+/// The middle of a large shape, in whole pixels, as a shape: all of it is
+/// covered fully by the shape and every mask over it, so only its color is
+/// left to draw. `None` if there is none worth it.
+fn solid_part(s: &ShapeInst, masks: &[MaskInst], visible: &Px) -> Option<ShapeInst> {
+    let image = s.kind == IMAGE;
+    if !(image || (s.kind == RRECT && s.color == s.color2)) || s.soft > 0.0 || s.stroke > 0.0 {
+        return None;
+    }
+    let large = |r: &Px| r.x1 - r.x0 >= SOLID_MIN && r.y1 - r.y0 >= SOLID_MIN;
+    let finite = s.rect.iter().chain(&s.radius).all(|v| v.is_finite());
+    if !large(visible) || !finite {
+        return None;
+    }
+    let mut r = Px::new(s.rect).grow(-corner_inset(s.radius, s.power)).intersect(visible);
+    let mut index = s.mask;
+    while index != 0 {
+        let m = masks.get(index as usize - 1)?;
+        if m.invert > 0.5 {
+            return None;
+        }
+        let [left, top, right, bottom] = m.feather;
+        let inset = corner_inset(m.radius, m.power);
+        r = r.intersect(&Px {
+            x0: m.rect[0] + inset.max(left),
+            y0: m.rect[1] + inset.max(top),
+            x1: m.rect[2] - inset.max(right),
+            y1: m.rect[3] - inset.max(bottom),
+        });
+        index = m.parent;
+    }
+    let r = Px { x0: r.x0.ceil(), y0: r.y0.ceil(), x1: r.x1.floor(), y1: r.y1.floor() };
+    if !large(&r) {
+        return None;
+    }
+    let mut middle = ShapeInst { rect: [r.x0, r.y0, r.x1, r.y1], ..*s };
+    if image {
+        let at = |v: f32, i: usize| {
+            let share = (v - s.rect[i]) / (s.rect[i + 2] - s.rect[i]);
+            s.uv[i] + (s.uv[i + 2] - s.uv[i]) * share
+        };
+        middle.uv = [at(r.x0, 0), at(r.y0, 1), at(r.x1, 0), at(r.y1, 1)];
+    }
+    Some(middle)
 }
 
 /// The body of a glass element: the union of its shapes.
@@ -645,22 +696,21 @@ impl Damage {
             }
             let mut k = 0;
             for item in &pass.items {
-                match *item {
-                    Item::Shapes { start, end, image } => {
-                        for s in &plan.shapes[start as usize..end as usize] {
-                            let r = shape_extent(s).intersect(&Px::new(s.clip)).intersect(&screen);
-                            if !r.empty() {
-                                let item = hash_bytes(
-                                    mask(&self.masks, s.mask) ^ image.0 as u64,
-                                    bytemuck::bytes_of(s),
-                                );
-                                self.mark(&r, item);
-                            }
-                        }
-                    }
+                let (shapes, image) = match *item {
+                    Item::Shapes { start, end, image } => (start..end, image),
+                    Item::Large { middle, image } => (middle - 1..middle, image),
                     Item::Glass(_) => {
                         self.mark(&pass.glass[k].drawn, looks[k]);
                         k += 1;
+                        continue;
+                    }
+                };
+                for s in &plan.shapes[shapes.start as usize..shapes.end as usize] {
+                    let r = shape_extent(s).intersect(&Px::new(s.clip)).intersect(&screen);
+                    if !r.empty() {
+                        let item =
+                            hash_bytes(mask(&self.masks, s.mask) ^ image.0 as u64, bytemuck::bytes_of(s));
+                        self.mark(&r, item);
                     }
                 }
             }
@@ -709,7 +759,16 @@ impl Damage {
 
 #[derive(Clone, Copy, Debug)]
 enum Item {
-    Shapes { start: u32, end: u32, image: ImageId },
+    Shapes {
+        start: u32,
+        end: u32,
+        image: ImageId,
+    },
+    /// A large shape: the index of its middle. The whole one comes before it.
+    Large {
+        middle: u32,
+        image: ImageId,
+    },
     Glass(u32),
 }
 
@@ -723,9 +782,9 @@ struct GlassUse {
     drawn: Px,
     /// What it reads from the backdrop.
     reads: Px,
+    /// The part of it that is read at full size, if any.
+    sharp: Px,
     lod: u32,
-    /// The first level of the blur chain it reads, see [`first_level`].
-    first: u32,
 }
 
 #[derive(Default)]
@@ -822,16 +881,20 @@ pub struct FrameStats {
 /// Lists a frame fills, kept from frame to frame.
 #[derive(Default)]
 struct Scratch {
-    /// The captures of every pass, and where each pass's start and end.
-    captures: Vec<Capture>,
+    /// What every pass filters into its blur chain and what it copies at full
+    /// size, and where each pass's start and end.
+    captures: Vec<Px>,
     capture_ranges: Vec<std::ops::Range<usize>>,
-    caps: Vec<Capture>,
+    sharps: Vec<Px>,
+    sharp_ranges: Vec<std::ops::Range<usize>>,
+    caps: Vec<Px>,
+    copies: Vec<Px>,
     lods: Vec<u32>,
     probe_list: Vec<u32>,
     probe_ranges: Vec<std::ops::Range<u32>>,
     rects: Vec<[f32; 4]>,
     infos: Vec<u8>,
-    copied: Vec<(u32, u32, u32, u32, u32)>,
+    copied: Vec<(u32, u32, u32, u32)>,
 }
 
 struct Readback {
@@ -917,6 +980,9 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     shape_pipe: wgpu::RenderPipeline,
+    /// The middle of large shapes, and what is left around it.
+    flat_pipe: wgpu::RenderPipeline,
+    ring_pipe: wgpu::RenderPipeline,
     glass_pipe: wgpu::RenderPipeline,
     half_pipe: wgpu::RenderPipeline,
     blur_pipe: wgpu::RenderPipeline,
@@ -1045,7 +1111,7 @@ impl Renderer {
             ],
         );
         let atlas_layout = layout("atlas", &[texture(0, fr), texture(1, fr)]);
-        let image_layout = layout("image", &[texture(0, fr)]);
+        let image_layout = layout("image", &[texture(0, vf)]);
         let backdrop_layout = layout("backdrop", &[texture(0, fr)]);
         let blur_layout = layout("blur", &[texture(0, fr), sampler_entry(1, fr)]);
         let stats_layout = layout(
@@ -1107,9 +1173,10 @@ impl Renderer {
             })
         };
         use wgpu::PrimitiveTopology::{TriangleList, TriangleStrip};
+        let shape_pl = pipe_layout(&[Some(&shape_layout), Some(&atlas_layout), Some(&image_layout)]);
         let shape_pipe = pipe(
             "shape",
-            &pipe_layout(&[Some(&shape_layout), Some(&atlas_layout), Some(&image_layout)]),
+            &shape_pl,
             &shape_mod,
             ("vs", "fs"),
             TriangleStrip,
@@ -1117,6 +1184,19 @@ impl Renderer {
             Some(premultiplied),
             &[],
         );
+        let [flat_pipe, ring_pipe] =
+            [("flat", ("vs_flat", "fs_flat")), ("ring", ("vs_ring", "fs"))].map(|(name, entries)| {
+                pipe(
+                    name,
+                    &shape_pl,
+                    &shape_mod,
+                    entries,
+                    TriangleStrip,
+                    SCENE_FORMAT,
+                    Some(premultiplied),
+                    &[],
+                )
+            });
         let glass_pl = pipe_layout(&[Some(&glass_layout), Some(&backdrop_layout)]);
         let glass_pipe = pipe(
             "glass",
@@ -1216,6 +1296,8 @@ impl Renderer {
             device,
             queue,
             shape_pipe,
+            flat_pipe,
+            ring_pipe,
             glass_pipe,
             half_pipe,
             blur_pipe,
@@ -1702,6 +1784,11 @@ impl Renderer {
                         let at = list.len() as u32;
                         list.push(*s);
                         let pass = &mut passes[level as usize];
+                        if let Some(middle) = solid_part(s, &data.masks, &r) {
+                            list.push(middle);
+                            pass.items.push(Item::Large { middle: at + 1, image });
+                            continue;
+                        }
                         match pass.items.last_mut() {
                             Some(Item::Shapes { end, image: im, .. }) if *im == image => *end = at + 1,
                             _ => pass.items.push(Item::Shapes { start: at, end: at + 1, image }),
@@ -1735,10 +1822,20 @@ impl Renderer {
                     grow(level as usize, passes, spare, pass_shapes);
                     let pass = &mut passes[level as usize];
                     pass.items.push(Item::Glass(index));
-                    let (lod, reach) = glass_reach(g, &b, probe != u32::MAX, data.ppp);
+                    let (lod, reach, near) = glass_reach(g, &b, probe != u32::MAX, data.ppp);
                     let reads = b.grow(reach).intersect(&screen);
-                    let first = first_level(g, data.probes.get(probe as usize).map(|p| p.1));
-                    pass.glass.push(GlassUse { index, probe, drawn, reads, lod, first });
+                    let sharp = if data.probes.get(probe as usize).is_some_and(|p| measures_sharp(&p.1)) {
+                        reads
+                    } else if reads_sharp(g) {
+                        // Of one shape, an inward bend only leaves what is
+                        // longer than the shape is thick.
+                        let thick = (body.x1 - body.x0).min(body.y1 - body.y0);
+                        let stays = if g.shape_count == 1 { g.inner_amount.clamp(0.0, thick) } else { 0.0 };
+                        b.grow(near).intersect(&body.grow(near - stays)).intersect(&screen)
+                    } else {
+                        Px::NONE
+                    };
+                    pass.glass.push(GlassUse { index, probe, drawn, reads, sharp, lod });
                 }
             }
         }
@@ -1746,9 +1843,10 @@ impl Renderer {
             let base = shapes.len() as u32;
             shapes.extend_from_slice(list);
             for i in &mut pass.items {
-                if let Item::Shapes { start, end, .. } = i {
-                    *start += base;
-                    *end += base;
+                match i {
+                    Item::Shapes { start, end, .. } => (*start, *end) = (*start + base, *end + base),
+                    Item::Large { middle, .. } => *middle += base,
+                    Item::Glass(_) => {}
                 }
             }
         }
@@ -1929,14 +2027,29 @@ impl Renderer {
         // with the measurements of that glass.
         sc.captures.clear();
         sc.capture_ranges.clear();
+        sc.sharps.clear();
+        sc.sharp_ranges.clear();
         sc.lods.clear();
         sc.probe_list.clear();
         sc.probe_ranges.clear();
-        let Scratch { captures, capture_ranges, caps, lods, probe_list, probe_ranges, rects, infos, copied } =
-            &mut sc;
+        let Scratch {
+            captures,
+            capture_ranges,
+            sharps,
+            sharp_ranges,
+            caps,
+            copies,
+            lods,
+            probe_list,
+            probe_ranges,
+            rects,
+            infos,
+            copied,
+        } = &mut sc;
         let mut gi = 0;
         for p in &plan.passes {
             caps.clear();
+            copies.clear();
             let mut lod = 0;
             let first = probe_list.len() as u32;
             for u in &p.glass {
@@ -1946,7 +2059,10 @@ impl Renderer {
                     continue;
                 }
                 // All it reads is in one of the areas.
-                add_capture(caps, Capture { rect: u.reads, first: u.first.min(u.lod) });
+                add_capture(caps, u.reads);
+                if !u.sharp.empty() {
+                    add_capture(copies, u.sharp);
+                }
                 lod = lod.max(u.lod);
                 if u.probe != u32::MAX {
                     probe_list.push(u.probe);
@@ -1955,6 +2071,9 @@ impl Renderer {
             let start = captures.len();
             captures.extend_from_slice(caps);
             capture_ranges.push(start..captures.len());
+            let start = sharps.len();
+            sharps.extend_from_slice(copies);
+            sharp_ranges.push(start..sharps.len());
             lods.push(lod);
             probe_ranges.push(first..probe_list.len() as u32);
         }
@@ -2041,33 +2160,34 @@ impl Renderer {
             let level = t.levels.get(pi).and_then(Option::as_ref);
             copied.clear();
             if let Some(lv) = level {
-                for cap in &captures[capture_ranges[pi].clone()] {
-                    let c = cap.rect;
+                // A capture in whole blocks, end excluded.
+                let blocks = |c: &Px| {
                     let align = |v: f32| (v.max(0.0) as u32) / PAD * PAD;
                     let x0 = align(c.x0).min(t.tex.0);
                     let y0 = align(c.y0).min(t.tex.1);
                     let x1 = (c.x1.max(0.0).ceil() as u32).next_multiple_of(PAD).min(t.tex.0);
                     let y1 = (c.y1.max(0.0).ceil() as u32).next_multiple_of(PAD).min(t.tex.1);
-                    if x1 > x0 && y1 > y0 && cap.first > 0 {
-                        // Filtered from the scene in the first blur step.
-                        fs.captured_px += ((x1 - x0) as u64 * (y1 - y0) as u64) >> (2 * cap.first);
-                        copied.push((x0, y0, x1, y1, cap.first));
-                    } else if x1 > x0 && y1 > y0 {
-                        fs.captured_px += (x1 - x0) as u64 * (y1 - y0) as u64;
-                        let origin = wgpu::Origin3d { x: x0, y: y0, z: 0 };
-                        let info = |texture| wgpu::TexelCopyTextureInfo {
-                            texture,
-                            mip_level: 0,
-                            origin,
-                            aspect: wgpu::TextureAspect::All,
-                        };
-                        enc.copy_texture_to_texture(
-                            info(&t.scene),
-                            info(&lv.backdrop),
-                            wgpu::Extent3d { width: x1 - x0, height: y1 - y0, depth_or_array_layers: 1 },
-                        );
-                        copied.push((x0, y0, x1, y1, 0));
-                    }
+                    (x1 > x0 && y1 > y0).then_some((x0, y0, x1, y1))
+                };
+                for (x0, y0, x1, y1) in sharps[sharp_ranges[pi].clone()].iter().filter_map(blocks) {
+                    fs.captured_px += (x1 - x0) as u64 * (y1 - y0) as u64;
+                    let origin = wgpu::Origin3d { x: x0, y: y0, z: 0 };
+                    let info = |texture| wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: 0,
+                        origin,
+                        aspect: wgpu::TextureAspect::All,
+                    };
+                    enc.copy_texture_to_texture(
+                        info(&t.scene),
+                        info(&lv.backdrop),
+                        wgpu::Extent3d { width: x1 - x0, height: y1 - y0, depth_or_array_layers: 1 },
+                    );
+                }
+                // The first level of the blur is filtered from the scene.
+                for (x0, y0, x1, y1) in captures[capture_ranges[pi].clone()].iter().filter_map(blocks) {
+                    fs.captured_px += (x1 - x0) as u64 * (y1 - y0) as u64 / 4;
+                    copied.push((x0, y0, x1, y1));
                 }
                 if !copied.is_empty() {
                     for lod in 1..=lods[pi] {
@@ -2085,17 +2205,9 @@ impl Renderer {
                             ..Default::default()
                         });
                         rp.set_pipeline(&self.blur_pipe);
-                        let mut from_scene = None;
-                        for &(x0, y0, x1, y1, first) in copied.iter() {
-                            // A capture without the full size copy reads the
-                            // scene for its first level.
-                            let scene = lod == 1 && first == 1;
-                            if from_scene != Some(scene) {
-                                from_scene = Some(scene);
-                                let src =
-                                    if scene { &t.present_group } else { &lv.mip_groups[lod as usize - 1] };
-                                rp.set_bind_group(0, src, &[]);
-                            }
+                        let src = if lod == 1 { &t.present_group } else { &lv.mip_groups[lod as usize - 1] };
+                        rp.set_bind_group(0, src, &[]);
+                        for &(x0, y0, x1, y1) in copied.iter() {
                             let (sx0, sx1) = level_span(x0, x1, t.tex.0, lod);
                             let (sy0, sy1) = level_span(y0, y1, t.tex.1, lod);
                             if sx1 > sx0 && sy1 > sy0 {
@@ -2182,8 +2294,8 @@ impl Renderer {
                 if let (0, Some(c)) = (pi, clear)
                     && let Some((_, g)) = self.images.get(&0)
                 {
-                    mode = 1;
-                    rp.set_pipeline(&self.shape_pipe);
+                    mode = 0;
+                    rp.set_pipeline(&self.flat_pipe);
                     rp.set_bind_group(0, &self.shape_group, &[]);
                     rp.set_bind_group(1, &self.atlas_group, &[]);
                     rp.set_bind_group(2, g, &[]);
@@ -2203,6 +2315,18 @@ impl Renderer {
                                 rp.set_bind_group(2, g, &[]);
                                 rp.draw(0..4, start..end);
                             }
+                        }
+                        Item::Large { middle, image } => {
+                            rp.set_bind_group(0, &self.shape_group, &[]);
+                            rp.set_bind_group(1, &self.atlas_group, &[]);
+                            let img = self.images.get(&image.0).or_else(|| self.images.get(&NO_IMAGE.0));
+                            let Some((_, g)) = img else { continue };
+                            rp.set_bind_group(2, g, &[]);
+                            mode = 0;
+                            rp.set_pipeline(&self.flat_pipe);
+                            rp.draw(0..4, middle..middle + 1);
+                            rp.set_pipeline(&self.ring_pipe);
+                            rp.draw(0..10, middle..middle + 1);
                         }
                         Item::Glass(index) => {
                             let g = &data.glasses[index as usize];
@@ -2446,6 +2570,35 @@ mod tests {
     }
 
     #[test]
+    fn the_middle_of_a_large_shape_keeps_clear_of_edges_and_masks() {
+        let seen = Px { x0: 0.0, y0: 0.0, x1: 1000.0, y1: 800.0 };
+        let mut s: ShapeInst = Zeroable::zeroed();
+        (s.rect, s.radius, s.power) = ([10.0, 10.0, 900.0, 700.0], [100.0; 2], 2.0);
+        let middle = |s: &ShapeInst, m: &[MaskInst]| solid_part(s, m, &seen).map(|m| m.rect);
+        // A round corner reaches 0.293 of its radius into the box.
+        assert_eq!(middle(&s, &[]), Some([42.0, 42.0, 868.0, 668.0]));
+        let mut mask: MaskInst = Zeroable::zeroed();
+        (mask.rect, mask.power, mask.feather) = ([200.0, 0.0, 800.0, 800.0], 2.0, [0.0, 300.0, 0.0, 0.0]);
+        s.mask = 1;
+        assert_eq!(middle(&s, &[mask]), Some([202.0, 300.0, 798.0, 668.0]));
+        mask.invert = 1.0;
+        assert_eq!(middle(&s, &[mask]), None);
+        // Strokes, shadows, gradients and small shapes stay whole.
+        s.mask = 0;
+        for change in [
+            |s: &mut ShapeInst| s.stroke = 1.0,
+            |s: &mut ShapeInst| s.soft = 4.0,
+            |s: &mut ShapeInst| s.color2[0] = 1.0,
+            |s: &mut ShapeInst| s.rect[2] = 100.0,
+            |s: &mut ShapeInst| s.rect[2] = f32::NAN,
+        ] {
+            let mut s = s;
+            change(&mut s);
+            assert_eq!(middle(&s, &[]), None);
+        }
+    }
+
+    #[test]
     fn halving_averages_and_stops_at_one_pixel() {
         let (w, h, px) = halve(&[0, 0, 0, 255, 200, 100, 50, 255], 2, 1);
         assert_eq!((w, h), (1, 1));
@@ -2511,7 +2664,7 @@ mod tests {
         let p = plan(&d);
         let mut caps = Vec::new();
         for u in &p.passes[1].glass {
-            add_capture(&mut caps, Capture { rect: u.reads, first: u.first });
+            add_capture(&mut caps, u.reads);
         }
         assert_eq!(caps.len(), 2);
     }
@@ -2641,24 +2794,28 @@ mod tests {
     }
 
     #[test]
-    fn blurred_glass_skips_the_sharp_copy() {
-        let mut g: GlassInst = Zeroable::zeroed();
-        // Clear glass reads the sharp backdrop.
-        g.blur = 1.0;
-        assert_eq!(first_level(&g, None), 0);
-        // Blurred glass does not, even with a lens.
-        g.blur = 6.0;
-        g.inner_amount = 4.0;
-        assert_eq!(first_level(&g, None), 1);
-        assert_eq!(first_level(&g, Some([0.0, 0.0, 40.0, 40.0])), 1);
+    fn only_glass_that_shows_a_sharp_picture_copies_it() {
+        let mut d = DrawData { ppp: 1.0, ..Default::default() };
+        // Two blurred pieces with a lens and one with a sharp picture and a
+        // haze, side by side.
+        for x in [50.0, 110.0, 170.0] {
+            glass_at(&mut d, x, true);
+        }
+        for g in &mut d.glasses {
+            (g.blur, g.inner_amount) = (6.0, 4.0);
+        }
+        (d.glasses[2].blur, d.glasses[2].haze, d.glasses[2].haze_radius) = (0.6, 0.7, 20.0);
+        for p in &mut d.probes {
+            p.1 = [0.0, 0.0, 40.0, 40.0];
+        }
+        let glass = &plan(&d).passes[1].glass;
+        assert!(glass[0].sharp.empty() && glass[1].sharp.empty());
+        // It reads the haze from further away than the sharp picture.
+        let (sharp, reads) = (glass[2].sharp, glass[2].reads);
+        assert!(sharp.x0 > reads.x0 + 20.0 && sharp.x0 < 150.0 - 4.0, "{sharp:?} in {reads:?}");
         // A small measured rectangle reads the sharp level.
-        assert_eq!(first_level(&g, Some([0.0, 0.0, 10.0, 10.0])), 0);
-        // A capture shared with clear glass keeps the copy.
-        let mut caps = Vec::new();
-        add_capture(&mut caps, Capture { rect: Px::new([0.0, 0.0, 100.0, 100.0]), first: 1 });
-        add_capture(&mut caps, Capture { rect: Px::new([90.0, 0.0, 200.0, 100.0]), first: 0 });
-        assert_eq!(caps.len(), 1);
-        assert_eq!(caps[0].first, 0);
+        d.probes[0].1 = [0.0, 0.0, 10.0, 10.0];
+        assert!(!plan(&d).passes[1].glass[0].sharp.empty());
     }
 
     #[test]

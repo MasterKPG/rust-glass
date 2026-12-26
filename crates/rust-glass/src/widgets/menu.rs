@@ -175,7 +175,7 @@ impl Widget for MenuItem<'_> {
 
 /// Width of the lines of check marks and chevrons, which are bolder than the
 /// icons of the rows.
-const MARKS: f32 = 3.2;
+const MARKS: f32 = 2.1;
 
 /// The chevron of a row, `turn` of the way from right to down.
 fn chevron(p: &mut Painter, center: Vec2, size: f32, turn: f32, color: Color) {

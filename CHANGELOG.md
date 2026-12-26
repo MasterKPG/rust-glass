@@ -4,12 +4,34 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-26
+
+### Added
+- `Material::haze` and `Material::haze_radius` lay a wide blur over the sharp picture behind glass. Glass Studio has a slider for both. A `Material` that starts from a preset stays as it is, one that lists every field needs these two.
+- The `reference` tool renders glass over the footage of iOS 27 Music, and a held tab bar beside its search button as in Phone.
+
 ### Changed
+- Glass merges like liquid: pieces side by side keep their shapes at rest, flow together when a press or an animation brings them close, stay one drop while they are, and split when motion pulls them apart. This covers glass containers, the search field and its close button, and the minimized tab bar.
+- A held tab bar flows into the search button beside it and parts from it when let go, as in iOS 27 Phone. The search button sits closer to a bar that fills the width.
+- Glass that leaves a container flows only into the neighbour it returns to, and is one drop with it from the start. The glass that stays keeps its shape.
+- Every piece of glass in a container keeps its own press light, bend and shadow while it merges.
+- Icons have thinner lines, the weight of iOS 27 with Bold Text off.
+- The magnifier and the microphone in the open search field of a tab bar are gray, as its hint.
+- Bars, buttons and fields show a sharp picture under a haze and bend it further at the edge, as on iOS 27, without color fringes at rest. `Theme::glass_tint` sets the share of the haze.
+- The drop held over a tab bar has a wider and stronger rainbow at its edge, and stays clear up to the middle of `Theme::glass_tint`.
+- Large shapes and images draw their middle with a shorter shader, and glass covers its shadow only as far as it shows. Drawing a whole page takes about a third less GPU time.
+- The glass container of the showcase has a slider for the distance between its buttons.
+- Only the glass that shows a sharp picture copies it at full size, not everything captured together with it.
 - Light segmented controls are clear as on iOS 27: the thumb lets the page or the glass show through instead of lying on a solid white plate, and the held thumb is a lens with no white in it. The track is the lighter tertiary fill of iOS.
 - The track of a switch that is off is stronger and its thumb lies flat without a shadow, as on iOS 27.
 - The thumbs of sliders and switches are pure white in the dark appearance too.
 - The empty part of sliders and progress bars on light content is a little fainter, as in iOS 27 Settings.
 - The `reference` tool renders controls in their own colors, on white and colored pages too.
+- The checks of the development branch draw the pages of Glass Studio on macOS only, which brings them from 70 to about 25 minutes.
+
+### Fixed
+- Pressing glass that sits close to its neighbour in a container moves without a jump.
+- Glass that comes or goes in a container moves along with a page that scrolls and a layout that changes.
 
 ## [0.5.0] - 2026-12-25
 
@@ -376,7 +398,8 @@ First public release.
 - Menus stay attached to a button that scrolls or moves.
 - Springs no longer jump the last fraction of a point when they settle.
 
-[Unreleased]: https://github.com/MasterKPG/rust-glass/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/MasterKPG/rust-glass/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/MasterKPG/rust-glass/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/MasterKPG/rust-glass/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MasterKPG/rust-glass/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MasterKPG/rust-glass/compare/v0.2.0...v0.3.0

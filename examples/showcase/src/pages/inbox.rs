@@ -520,7 +520,7 @@ fn row(
         let ring = Rect::from_center_size(at, vec2(24.0, 24.0));
         if checked {
             p.fill(ring, Corner::Capsule, accent);
-            p.icon_with_stroke(at, 16.0, Icon::Check, Color::WHITE, 3.0);
+            p.icon_with_stroke(at, 16.0, Icon::Check, Color::WHITE, 2.4);
         } else {
             p.stroke(ring, Corner::Capsule, 1.5, surface.tertiary_color());
         }

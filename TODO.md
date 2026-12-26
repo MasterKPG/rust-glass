@@ -54,23 +54,12 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 - [ ] egui integration (the approach is in the roadmap)
 
 ## Done (recent)
+- [x] Version 0.5.1 set and its changes listed (2026-12-26)
+- [x] Checks of the development branch down from 70 to about 25 minutes (2026-12-26): Glass Studio is drawn on macOS only, its tests run on every system
+- [x] Glass that merges like liquid in motion and rests in its own shape (2026-12-25), pinned by the tests of `merge.rs`, `container.rs` and `tab_bar.rs`
+- [x] Glass that leaves a container flows into one neighbour and leaves the others alone (2026-12-26), pinned by `leaving_glass_joins_only_the_neighbour_it_flows_into`
+- [x] A third less GPU time for a whole page (2026-12-26), pinned by `large_shapes_look_the_same_in_one_piece_and_in_tiles` and `glass_covers_its_shadow_as_far_as_it_shows`
+- [x] Icon lines with the weight of iOS 27 (2026-12-25)
+- [x] Edge bend, haze and rainbow of glass measured on iOS 27 (2026-12-25), pinned by `only_a_held_drop_splits_light_into_a_rainbow` and `the_haze_of_glass_follows_the_transparency_setting`
 - [x] Light segmented controls and slider tracks as clear as on iOS 27 (2026-12-25), pinned by `a_segmented_control_is_clear_as_on_ios_27`
 - [x] Switches that are off with the track of iOS 27 and no shadow under a resting thumb (2026-12-25), pinned by `a_switch_that_is_off_matches_ios_27`
-- [x] v0.5 released (2026-12-25)
-- [x] Components on shared primitives (2026-12-24): navigation bar and toolbar with groups, spacers and an overflow menu, sheets with several sizes, menus with sections and submenus, context menus with a preview, confirmations, date, time and wheel pickers, page dots, slider ticks, swipe actions, pull to refresh, and a tab bar with search that minimizes on scroll, each measured on iOS 27
-- [x] Glass Studio (2026-12-24): every component drawn live with its code and options, and a studio for materials and themes that exports a Rust file and loads it back
-- [x] Layout (2026-12-03): flexible spacers, size limits, wrapping rows, concentric corners, and a window minimum size taken from the content
-- [x] Keyboard (2026-12-24): menus, combo boxes, alerts and the color area of the color picker
-- [x] Pictures and clips of the preview folder rendered again for v0.5 (2026-12-24)
-- [x] Linux tests in CI run one at a time, and pages drawn with extreme numbers get 20 seconds on slow runners (2026-12-24)
-- [x] Dark segmented controls and slider tracks as clear as on iOS 27 (2026-12-24), pinned by `a_segmented_control_is_clear_as_on_ios_27`
-- [x] Tests that measure text pass with the fonts of any system (2026-12-24)
-- [x] One system of motion and touch (2026-12-23): shared thumb, press, drag, flick and opening springs, and controls that come back into view already in their place; pinned by tests in `tests/interaction.rs`
-- [x] Robustness audit (2026-12-22): numbers and text of any kind, long labels, images of any size, a lost graphics device, covered windows, cancelled presses, links and password fields, deeply nested masks, long reordered lists
-- [x] Glass tone and edge rebuilt from iOS 27 measurements (2026-12-21): brightness curve with full color, level rim, side line, transparency slider; `glass_shows_the_colors_that_ios_27_shows` pins the colors
-- [x] Audit fixes (2026-12-21): keyboard focus inside alerts and sheets, scrolling and press glow independent of the refresh rate, idle tooltips, one glass for the overflow menu, text cache by font family, oversized glyphs
-- [x] Overlay fixes (2026-12-21): a sheet dims only its own area, and the target of a context menu with a preview stays visible in every frame as it closes
-- [x] Glass shader fixes (2026-12-21): the bend runs out smoothly in the neck between merging shapes, and wide rainbows take a step for every pixel and a half
-- [x] Speed and cleanup pass (2026-12-03): a glass container keeps its lists from frame to frame, `Context::take` keeps the stored entry, springs at rest return at once, shared column layout code in `Ui`; the renderer grows its buffers for adaptive glass and glass levels on demand; `Corner::Each` for concentric corners per corner; README with a feature list and performance table, how the glass is drawn moved to the guide
-- [x] Foundations (2026-11-30): `GlassContainer` with blending, unions and glass that flows in and out by id; `Fill`, `Ui::spacer` and `Ui::concentric`; inline glass shapes; KDE button order; `SettingsRow` controls that can grow; ids for equal items in `Ui::reorder`; warnings at the renderer's limits; a frame budget that tolerates a drifting runner; the Lists & Drag page down from about 960 to 310 allocations per frame
-- [x] Platform and idiom (2026-11-30): `Platform`, `Idiom` and `ButtonOrder` in the theme, alert buttons in the platform's order, long press for context menus, 44 point touch targets, a platform preview on the Settings page; `card` and `glass_panel` share one layout, and one press slop serves taps, double clicks, long presses and drags

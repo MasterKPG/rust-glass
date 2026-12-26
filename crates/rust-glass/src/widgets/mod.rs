@@ -13,6 +13,7 @@ pub mod drag_drop;
 pub mod image;
 pub mod list;
 pub mod menu;
+pub(crate) mod merge;
 pub mod page_dots;
 pub mod panel;
 pub mod popup;

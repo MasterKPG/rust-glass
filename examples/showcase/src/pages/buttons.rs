@@ -6,12 +6,13 @@ pub struct State {
     liked: bool,
     /// Shows the last two buttons of the glass container.
     pub more: bool,
-    spacing: f32,
+    /// How far apart the buttons of the glass container are.
+    pub distance: f32,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { liked: true, more: false, spacing: 16.0 }
+        Self { liked: true, more: false, distance: 10.0 }
     }
 }
 
@@ -82,11 +83,14 @@ pub fn show(state: &mut State, marks: &mut Marks, ui: &mut Ui) {
     section(ui, "Glass container", |ui| {
         hint(
             ui,
-            "Glass in one container forms a liquid neck once it comes closer than half the spacing. New buttons split off their neighbour, and the neck snaps with a ripple.",
+            "Press a button: it swells, flows into its neighbour and parts again when let go. Slide the buttons together and they become one drop. New buttons split off the one beside them.",
         );
+        // A click on the slider's track moves the buttons there on a spring.
+        let distance = ui.ctx.animate(Id::new("container distance"), state.distance, Tuning::SNAP);
         let ((), rect) = ui.scope(|ui| {
-            GlassContainer::new("container demo").spacing(state.spacing).show(ui, |ui| {
+            GlassContainer::new("container demo").spacing(24.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.spacing = distance;
                     ui.add(Button::icon_only(Icon::Pencil));
                     ui.add(Button::icon_only(Icon::Copy));
                     if state.more {
@@ -99,8 +103,8 @@ pub fn show(state: &mut State, marks: &mut Marks, ui: &mut Ui) {
         marks.set("glass container", rect);
         ui.horizontal(|ui| {
             ui.add(Toggle::new(&mut state.more).label("More"));
-            ui.label("Spacing");
-            ui.add(Slider::new(&mut state.spacing, 0.0..=40.0).width(200.0));
+            ui.label("Distance");
+            ui.add(Slider::new(&mut state.distance, 0.0..=20.0).width(200.0));
         });
     });
 

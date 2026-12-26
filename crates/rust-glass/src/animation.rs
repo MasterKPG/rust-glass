@@ -229,6 +229,15 @@ impl SpringRect {
         self.center.step_within(target.center(), center, dt, precision)
             | self.size.step_within(target.size(), size, dt, precision)
     }
+    /// Moves the rectangle along with a place that went from `from` to `to`,
+    /// without a change to its motion.
+    pub(crate) fn follow(&mut self, from: Rect, to: Rect) {
+        let (at, size) = (to.center() - from.center(), to.size() - from.size());
+        self.center.x.value += at.x;
+        self.center.y.value += at.y;
+        self.size.x.value += size.x;
+        self.size.y.value += size.y;
+    }
     /// Current rectangle.
     pub fn rect(&self) -> Rect {
         Rect::from_center_size(self.center.value(), self.size.value().max(Vec2::splat(1.0)))

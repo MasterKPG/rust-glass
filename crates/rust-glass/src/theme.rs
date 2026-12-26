@@ -156,10 +156,13 @@ impl Theme {
         if self.reduce_transparency { 1.0 } else { tint_amount(self.glass_tint) }
     }
 
-    /// How milky the lifted tab bar selection is, from 0 to 1.
+    /// How milky the lifted tab bar selection is, from 0 to 1. It is clear
+    /// over the lower half of the setting, as other glass keeps its color
+    /// there.
     pub(crate) fn tab_blob_veil(&self) -> f32 {
-        if self.reduce_transparency { 1.0 } else { self.glass_tint.clamp(0.0, 1.0) * 0.75 }
+        if self.reduce_transparency { 1.0 } else { self.tint_amount() * 0.75 }
     }
+
     /// Returns the color of text on the window background.
     pub fn text_color(&self) -> Color {
         if self.dark { Color::gray(0.97) } else { Color::gray(0.04) }

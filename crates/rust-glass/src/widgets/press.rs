@@ -155,6 +155,7 @@ impl PressEffect {
         glass.brightness = 0.02 * press;
         glass.glow = self.glow;
         glass.light_bend = self.bend;
+        glass.unpressed.get_or_insert((glass.material.refraction, glass.material.shadow));
         glass.material.refraction *= 1.0 + 0.25 * press;
         glass.material.shadow *= 1.0 + 0.35 * press;
     }

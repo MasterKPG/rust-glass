@@ -47,7 +47,10 @@ jobs:
         run: echo "RUST_TEST_THREADS=1" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked
       - run: cargo run --release --locked -p showcase -- --capture captures
-      - run: cargo run --release --locked -p glass-studio -- --capture captures/glass-studio
+      # Glass Studio takes 45 minutes to draw with lavapipe, so the GPU of the
+      # macOS runner draws it. Its tests run on both systems.
+      - if: runner.os == 'macOS'
+        run: cargo run --release --locked -p glass-studio -- --capture captures/glass-studio
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: captures-${{ runner.os }}

@@ -54,6 +54,16 @@ pub(crate) struct GShapeInst {
     /// [`Corner::packed`].
     pub corners: u32,
     pub tint: [f32; 4],
+    /// Share of the blend of the element, of its refraction and its shadow,
+    /// from [`GlassPart`](crate::material::GlassPart).
+    pub fuse: f32,
+    pub refraction: f32,
+    pub shadow: f32,
+    pub brightness: f32,
+    /// Where a press lights the shape and how strongly.
+    pub glow_pos: [f32; 2],
+    pub glow: f32,
+    pub pad: f32,
 }
 
 #[repr(C)]
@@ -103,7 +113,19 @@ pub(crate) struct GlassInst {
     /// The inside of the body drawn at half resolution, in pixels. Set by the
     /// renderer; empty when the glass is drawn at full resolution.
     pub interior: [f32; 4],
+    pub haze: f32,
+    pub haze_radius: f32,
+    pub pad: [f32; 2],
 }
+
+/// How much the haze of glass grows over the whole of [`Theme::glass_tint`],
+/// and where it stops: 0.42 at the clear end of the bars, and a trace of the
+/// sharp picture left from about two thirds on. Measured on the settings page
+/// of iOS 27.
+///
+/// [`Theme::glass_tint`]: crate::Theme::glass_tint
+const HAZE_RANGE: f32 = 0.78;
+const HAZE_MOST: f32 = 0.9;
 
 /// What black and white turn into on fully tinted glass, and how much color
 /// it keeps on light and on dark glass. Measured on the settings page of
@@ -112,10 +134,10 @@ const TINTED_LIGHT: (f32, f32) = (0.689, 0.998);
 const TINTED_DARK: (f32, f32) = (0.145, 0.42);
 const TINTED_COLOR: (f32, f32) = (0.556, 0.42);
 
-const RRECT: u32 = 0;
+pub(crate) const RRECT: u32 = 0;
 pub(crate) const GLYPH: u32 = 1;
 const SPRITE: u32 = 2;
-const IMAGE: u32 = 3;
+pub(crate) const IMAGE: u32 = 3;
 const ARC: u32 = 4;
 const LINE: u32 = 5;
 
@@ -350,6 +372,7 @@ impl Paint {
                     &mut g.outer_amount,
                     &mut g.outer_height,
                     &mut g.blur,
+                    &mut g.haze_radius,
                     &mut g.rim_width,
                     &mut g.pinch,
                     &mut g.pinch_width,
@@ -364,6 +387,7 @@ impl Paint {
                     sh.center = at(sh.center[0], sh.center[1]);
                     sh.half = [sh.half[0] * s, sh.half[1] * s];
                     sh.radius = [sh.radius[0] * s, sh.radius[1] * s];
+                    sh.glow_pos = at(sh.glow_pos[0], sh.glow_pos[1]);
                 }
                 keep(&mut masks, g.mask);
             } else {
@@ -894,7 +918,23 @@ impl Painter<'_> {
         let presence = g.presence * self.opacity;
         let start = self.paint.data.gshapes.len() as u32;
         let mut min_half = f32::MAX;
-        for sh in g.shapes.iter() {
+        let bounds = g.bounds();
+        // The light of a press covers small controls and is a fainter spot on
+        // wide ones, measured on iOS 27 from 48 to 340 points.
+        let glow = |glow: Option<(Vec2, f32)>, on: Rect| {
+            let (at, k) = glow.unwrap_or((on.center(), 0.0));
+            (at, k * 1.7 * (115.0 / on.width().max(on.height()).max(1.0)).min(1.0) * presence)
+        };
+        let (mut glow_at, mut glow_most) = glow(g.glow, bounds);
+        for (i, sh) in g.shapes.iter().enumerate() {
+            let part = g.parts.get(i);
+            let (at, k) = match part {
+                Some(p) => glow(p.glow, sh.rect),
+                None => (glow_at, glow_most),
+            };
+            if k > glow_most {
+                (glow_at, glow_most) = (at, k);
+            }
             let size = sh.rect.size().max(Vec2::splat(0.5));
             let (rad, n) = sh.corner.resolve(size);
             let c = sh.rect.center();
@@ -909,6 +949,13 @@ impl Painter<'_> {
                 power: n,
                 corners: sh.corner.packed(),
                 tint: tint.to_array(),
+                fuse: part.map_or(1.0, |p| p.fuse),
+                refraction: part.map_or(1.0, |p| p.refraction),
+                shadow: part.map_or(1.0, |p| p.shadow),
+                brightness: part.map_or(g.brightness, |p| p.brightness),
+                glow_pos: [at.x * s, at.y * s],
+                glow: k,
+                pad: 0.0,
             });
         }
         // The curved part cannot be wider than the element, and the bend scales
@@ -940,19 +987,30 @@ impl Painter<'_> {
         // 0 stands for an even rise. A steeper slope never falls below that.
         let range = hi - lo;
         let slope = if gentle { lerp(asked, range, even) } else { slope.max(range) };
-        let blur = m.blur * (1.0 + more_blur * 1.5) * (1.0 - 0.62 * clear) + 12.0 * solid_ui;
-        let bounds = g.bounds();
-        let grow = m.shadow_radius * 2.0 + m.shadow_y.abs() + 3.0;
+        // Glass with a haze gets more or less of it, other glass more or less
+        // blur.
+        let (blur, haze) = if m.haze > 0.0 {
+            let haze = m.haze + HAZE_RANGE * (setting - preset) * m.glass_tint_response;
+            (m.blur, haze.min(m.haze.max(HAZE_MOST)).max(solid_ui).clamp(0.0, 1.0))
+        } else {
+            (m.blur * (1.0 + more_blur * 1.5) * (1.0 - 0.62 * clear) + 12.0 * solid_ui, 0.0)
+        };
         let shadow = (m.shadow * (1.0 + g.shadow_boost)).min(0.6);
+        // The element covers its shadow as far as it can be seen, and the line
+        // and fade around its outline.
+        let far = shadow_reach(m, shadow * presence);
+        let line = if m.edge_sides < 1.0 { 6.5 } else { 3.0 };
+        let grow = g.fuse * 0.3;
+        let covered = bounds.expand(grow + line);
+        let covered = match far > 0.0 {
+            true => covered.union(bounds.expand(grow + far).translate(vec2(0.0, m.shadow_y))),
+            false => covered,
+        };
         // Stronger edges, except on glass that has no edge at all.
         let hc = if self.paint.increase_contrast && m.rim > 0.0 { 0.5 } else { 0.0 };
         let c = bounds.center();
-        // The light of a press covers small controls and is a fainter spot on
-        // wide ones, measured on iOS 27 from 48 to 340 points.
-        let (glow_at, glow) = g.glow.unwrap_or((c, 0.0));
-        let glow = glow * 1.7 * (115.0 / bounds.width().max(bounds.height()).max(1.0)).min(1.0);
         let inst = GlassInst {
-            bounds: self.px(bounds.expand(grow + g.fuse * 0.3)),
+            bounds: self.px(covered),
             clip: self.px(self.clip),
             tint: [m.sideways, m.corner_dispersion, d, m.tint_follow],
             shape_start: start,
@@ -987,22 +1045,51 @@ impl Painter<'_> {
             shadow_y: m.shadow_y * s,
             shadow_tint: m.shadow_tint,
             glow_pos: [glow_at.x * s, glow_at.y * s],
-            glow: glow * presence,
+            glow: glow_most,
             glow_radius: 73.0 * s,
             edge_sides: m.edge_sides,
             face_slope: slope,
             across: m.across_dispersion,
             shadow_hollow: m.shadow_hollow,
             interior: [0.0; 4],
+            haze: haze * presence,
+            haze_radius: m.haze_radius * s,
+            pad: [0.0; 2],
         };
         Some(inst)
     }
+}
+
+/// How far the shadow of glass reaches out of its shape before it is too faint
+/// to change a pixel, in points. The falloff is the one of glass.wgsl.
+fn shadow_reach(m: &Material, shadow: f32) -> f32 {
+    /// Half a step of the 10 bits a color of the scene has.
+    const UNSEEN: f32 = 0.5 / 1023.0;
+    let r = m.shadow_radius;
+    let soft = 0.38 * r * (shadow * (1.0 - m.shadow_hollow) / UNSEEN).max(1.0).ln();
+    let ring = (shadow * m.shadow_hollow * 1.6 / UNSEEN).max(1.0).ln();
+    let ring = if ring > 0.0 { r * (0.44 * (2.0 * ring).sqrt() - 0.2) } else { 0.0 };
+    soft.max(ring).max(0.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::text::TextEngine;
+
+    #[test]
+    fn glass_covers_its_shadow_as_far_as_it_shows() {
+        for (m, shadow) in [(Material::REGULAR, 0.013), (Material::CLEAR, 0.3), (Material::LENS, 0.1)] {
+            let far = shadow_reach(&m, shadow);
+            // As in glass.wgsl, straight out from a side.
+            let x = (far + 0.2 * m.shadow_radius) / (0.44 * m.shadow_radius);
+            let ring = (-0.5 * x * x).exp() * 1.6 * m.shadow_hollow;
+            let soft = (1.0 - m.shadow_hollow) / (1.0 + (far / (0.38 * m.shadow_radius)).exp());
+            assert!(far > 0.0 && far < 3.0 * m.shadow_radius);
+            assert!(shadow * (ring + soft) < 1.0 / 1023.0, "a shadow cut off where it shows");
+        }
+        assert_eq!(shadow_reach(&Material::REGULAR, 0.0), 0.0);
+    }
 
     #[test]
     fn content_painted_after_a_mark_is_scaled_with_its_clip_and_masks() {

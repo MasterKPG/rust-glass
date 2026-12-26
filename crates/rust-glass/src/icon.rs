@@ -97,8 +97,10 @@ icons! {
 
 impl Icon {
     /// Coverage mask of `px` by `px` pixels.
-    /// Width of the lines of the built in icons, on their 24 unit grid.
-    pub const STROKE: f32 = 1.9;
+    /// Width of the lines of the built in icons, on their 24 unit grid: about
+    /// a twelfth of the symbol, the regular weight of symbols on iOS 27 and
+    /// macOS 27.
+    pub const STROKE: f32 = 1.65;
 
     /// Rasterizes the icon `px` pixels wide with lines `stroke` units wide.
     /// Filled parts grow by the same amount as the lines, so the whole icon

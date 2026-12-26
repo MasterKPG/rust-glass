@@ -414,7 +414,7 @@ impl<'a> SplitButton<'a> {
             for k in 0..2 {
                 let a = a0 + k as f32 * std::f32::consts::FRAC_PI_2;
                 let v = vec2(a.cos(), a.sin()) * 8.5 * gel.scale;
-                p.line(c - v, c + v, 2.4, color);
+                p.line(c - v, c + v, 1.8, color);
             }
         } else {
             p.icon(c, 22.0 * gel.scale, self.icon, color);

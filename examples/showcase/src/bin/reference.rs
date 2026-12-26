@@ -155,6 +155,71 @@ fn maps(dir: &str, frame: &str) {
     }
 }
 
+/// Two bars over the page of iOS 27 Music, at the place of its tab bar and
+/// mini player, to compare the bend and the colors of their edges.
+struct MusicScene {
+    page: Vec<u8>,
+    image: Option<ImageId>,
+    material: Option<Material>,
+}
+
+impl App for MusicScene {
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        ctx.theme.dark = true;
+        let page = &mut self.page;
+        let id = *self.image.get_or_insert_with(|| ctx.add_image(MAPS.0, MAPS.1, std::mem::take(page)));
+        let screen = ctx.screen;
+        ctx.background().image(screen, 0.0, id, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+        let m = self.material.unwrap_or(ctx.theme.regular);
+        for (name, top, bottom) in [("player", 2139.0, 2283.0), ("bar", 2307.0, 2492.0)] {
+            let r = Rect { min: vec2(62.0, top) / 3.0, max: vec2(1118.0, bottom) / 3.0 };
+            region(ctx, name, r, |ui| ui.glass(Id::new(name), r, Corner::Capsule, m, false));
+        }
+    }
+}
+
+/// Renders the bars over `page`, once for every line of `sets`: a name, then
+/// changes to the material such as `refraction=20`.
+fn music(dir: &str, page: &str, sets: &str) {
+    let page = image::open(page).expect("read page").to_rgba8().into_raw();
+    let mut h = Headless::new(MAPS.0, MAPS.1, 3.0).expect("gpu");
+    let mut app = MusicScene { page, image: None, material: None };
+    for line in std::fs::read_to_string(sets).expect("read sets").lines() {
+        let mut words = line.split_whitespace();
+        let Some(name) = words.next() else { continue };
+        let mut m = Theme::default().regular;
+        for word in words {
+            let (key, value) = word.split_once('=').expect("key=value");
+            let v: f32 = value.parse().expect("a number");
+            match key {
+                "refraction" => m.refraction = v,
+                "depth" => m.depth = v,
+                "outer" => m.outer_refraction = v,
+                "outer_depth" => m.outer_depth = v,
+                "dispersion" => m.dispersion = v,
+                "corner" => m.corner_dispersion = v,
+                "across" => m.across_dispersion = v,
+                "blur" => m.blur = v,
+                "haze" => m.haze = v,
+                "haze_radius" => m.haze_radius = v,
+                "saturation" => m.saturation = v,
+                "lo" => m.dark_range.0 = v,
+                "hi" => m.dark_range.1 = v,
+                "slope" => m.range_slope.1 = v,
+                "rim" => m.rim = v,
+                "spill" => m.light_spill = v,
+                "pinch" => m.pinch = v,
+                "pinch_width" => m.pinch_width = v,
+                _ => panic!("unknown key {key}"),
+            }
+        }
+        app.material = Some(m);
+        h.step(&mut app, 1.0 / 60.0, &[]);
+        h.step(&mut app, 1.0 / 60.0, &[]);
+        save(&h, MAPS.0, MAPS.1, &format!("{dir}/music_{name}.png"));
+    }
+}
+
 /// The bar of Calendar: three buttons on one piece of glass, and the menu
 /// that grows out of the first.
 struct CalendarScene;
@@ -362,8 +427,6 @@ fn store(dir: &str, dark: bool, ppp: f32) {
     let (w, hh) = (size(1180.0), size(330.0));
     let mut h = Headless::new(w, hh, ppp).expect("gpu");
     h.ctx.theme.adaptive = false;
-    // The clips were recorded at the clearest setting.
-    h.ctx.theme.glass_tint = 0.0;
     h.ctx.theme.accent = Color::hex(0x0A84FF);
     let mut app = StoreScene { sel: 2, dark };
     let name = if dark { "dark" } else { "light" };
@@ -686,6 +749,181 @@ fn search(dir: &str) {
     }
 }
 
+/// A bar with four tabs beside its search circle, as in Phone: at rest, while
+/// the last tab is held, and let go, one PNG per frame.
+struct PhoneScene {
+    dark: bool,
+    tab: usize,
+    query: String,
+}
+
+impl App for PhoneScene {
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        ctx.theme.dark = self.dark;
+        ctx.clear_color = if self.dark { Color::BLACK } else { Color::WHITE };
+        let screen = ctx.screen;
+        let mut p = ctx.background();
+        for (i, hue) in [0.0, 0.1, 0.55, 0.6, 0.8].into_iter().enumerate() {
+            let at = vec2(30.0 + i as f32 * 80.0, 50.0 + (i % 2) as f32 * 16.0);
+            p.fill(
+                Rect::from_center_size(at, vec2(56.0, 56.0)),
+                Corner::Capsule,
+                Color::from_hsv(hue, 0.5, 0.9),
+            );
+        }
+        p.fill(Rect::from_min_size(vec2(0.0, 74.0), vec2(screen.width(), 0.7)), 0.0, Color::gray(0.5));
+        let tabs = [
+            (Icon::Star, "Favorites"),
+            (Icon::Clock, "Calls"),
+            (Icon::Folder, "Contacts"),
+            (Icon::Grid, "Keypad"),
+        ];
+        let bar = TabBar::new(&mut self.tab, &tabs).max_width(353.0);
+        bar.search(&mut self.query, "Search").show(ctx, Id::new("tabs"), vec2(197.0, 56.0));
+    }
+}
+
+fn phone(dir: &str) {
+    let (w, hh) = (1180, 336);
+    for (tone, dark) in [("light", false), ("dark", true)] {
+        let mut h = Headless::new(w, hh, 3.0).expect("gpu");
+        let mut app = PhoneScene { dark, tab: 3, query: String::new() };
+        h.settle(&mut app, 1.0);
+        save(&h, w, hh, &format!("{dir}/phone_{tone}_rest.png"));
+        let dt = 1.0 / 60.0;
+        h.step(&mut app, dt, &[Event::PointerMoved(vec2(246.0, 56.0)), Event::PointerDown]);
+        for n in 0..40 {
+            save(&h, w, hh, &format!("{dir}/phone_{tone}_down_{n:02}.png"));
+            h.step(&mut app, dt, &[]);
+        }
+        h.step(&mut app, dt, &[Event::PointerUp]);
+        for n in 0..40 {
+            save(&h, w, hh, &format!("{dir}/phone_{tone}_up_{n:02}.png"));
+            h.step(&mut app, dt, &[]);
+        }
+        h.settle(&mut app, 1.0);
+        save(&h, w, hh, &format!("{dir}/phone_{tone}_after.png"));
+    }
+}
+
+/// Buttons in a glass container at a few distances: at rest, while the middle
+/// one is pressed, held and let go, and two drops that meet, stop and part,
+/// one PNG per frame.
+struct ContainerScene {
+    dark: bool,
+    gap: f32,
+    spacing: f32,
+    /// Shows the two drops this far apart instead of the buttons.
+    drops: Option<f32>,
+    /// Shows two more buttons.
+    more: bool,
+}
+
+impl App for ContainerScene {
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        ctx.theme.dark = self.dark;
+        ctx.clear_color = Color::hex(if self.dark { 0x272628 } else { 0xFFFFFF });
+        let screen = ctx.screen;
+        for i in 0..12 {
+            let x = i as f32 * 24.0;
+            let stripe = Rect::from_min_size(vec2(x, 0.0), vec2(12.0, screen.height()));
+            let color = Color::from_hsv(i as f32 / 12.0, 0.7, 0.9).alpha(0.35);
+            ctx.background().fill(stripe, 0.0, color);
+        }
+        region(ctx, "page", rust_glass::geometry::rect(20.0, 30.0, 220.0, 60.0), |ui| {
+            GlassContainer::new("tools").spacing(self.spacing).show(ui, |ui| match self.drops {
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.spacing = self.gap;
+                        let icons = [Icon::Pencil, Icon::Copy, Icon::Share, Icon::Trash];
+                        for icon in &icons[..if self.more { 4 } else { 2 }] {
+                            ui.add(Button::icon_only(*icon));
+                        }
+                    });
+                }
+                Some(gap) => {
+                    let m = ui.ctx.theme.regular;
+                    for (i, x) in [30.0, 74.0 + gap].into_iter().enumerate() {
+                        let drop = Rect::from_min_size(vec2(x, 30.0), vec2(44.0, 44.0));
+                        ui.glass(Id::new(("drop", i)), drop, Corner::Capsule, m, false);
+                    }
+                }
+            });
+        });
+    }
+}
+
+fn container(dir: &str) {
+    let (w, hh) = (780, 330);
+    let dt = 1.0 / 60.0;
+    for (tone, dark) in [("light", false), ("dark", true)] {
+        let mut h = Headless::new(w, hh, 3.0).expect("gpu");
+        for (gap, spacing) in [(4.0, 16.0), (8.0, 24.0), (10.0, 16.0)] {
+            let name = format!("{dir}/container_{tone}_{gap}_{spacing}");
+            let mut app = ContainerScene { dark, gap, spacing, drops: None, more: true };
+            h.settle(&mut app, 1.0);
+            save(&h, w, hh, &format!("{name}_rest.png"));
+            let at = Event::PointerMoved(vec2(20.0 + 36.0 * 1.5 + gap, 48.0));
+            h.step(&mut app, dt, &[at, Event::PointerDown]);
+            for n in 0..36 {
+                save(&h, w, hh, &format!("{name}_down_{n:02}.png"));
+                h.step(&mut app, dt, &[]);
+            }
+            h.step(&mut app, dt, &[Event::PointerUp]);
+            for n in 0..36 {
+                save(&h, w, hh, &format!("{name}_up_{n:02}.png"));
+                h.step(&mut app, dt, &[]);
+            }
+            h.settle(&mut app, 1.0);
+            save(&h, w, hh, &format!("{name}_after.png"));
+        }
+        // Together in half a second, a stop close by, on until they touch,
+        // and apart again.
+        let mut app = ContainerScene { dark, gap: 0.0, spacing: 24.0, drops: Some(30.0), more: false };
+        h.settle(&mut app, 1.0);
+        let path = [(30.0, 14.0, 12), (14.0, 14.0, 24), (14.0, -6.0, 18), (-6.0, 40.0, 24), (40.0, 40.0, 24)];
+        let mut n = 0;
+        for (from, to, frames) in path {
+            for k in 1..=frames {
+                app.drops = Some(from + (to - from) * k as f32 / frames as f32);
+                h.step(&mut app, dt, &[]);
+                save(&h, w, hh, &format!("{dir}/drops_{tone}_{n:03}.png"));
+                n += 1;
+            }
+        }
+    }
+}
+
+/// Two buttons that split off the two beside them and flow back, and buttons
+/// slid together and apart, one PNG per frame.
+fn more(dir: &str) {
+    let (w, hh) = (780, 330);
+    for (tone, dark) in [("light", false), ("dark", true)] {
+        let mut h = Headless::new(w, hh, 3.0).expect("gpu");
+        for spacing in [16.0, 24.0, 40.0] {
+            let mut app = ContainerScene { dark, gap: 10.0, spacing, drops: None, more: false };
+            h.settle(&mut app, 1.0);
+            for (way, more) in [("in", true), ("out", false)] {
+                app.more = more;
+                for n in 0..60 {
+                    h.step(&mut app, 1.0 / 60.0, &[]);
+                    save(&h, w, hh, &format!("{dir}/more_{tone}_{spacing}_{way}_{n:02}.png"));
+                }
+                h.settle(&mut app, 1.0);
+            }
+        }
+        let mut app = ContainerScene { dark, gap: 16.0, spacing: 24.0, drops: None, more: true };
+        h.settle(&mut app, 1.0);
+        for n in 0..100 {
+            // To 5 points in half a second, a rest, and back.
+            let t = n as f32;
+            app.gap = 16.0 - 11.0 * (t / 30.0).min(1.0) + 11.0 * ((t - 60.0) / 30.0).clamp(0.0, 1.0);
+            h.step(&mut app, 1.0 / 60.0, &[]);
+            save(&h, w, hh, &format!("{dir}/slide_{tone}_{n:03}.png"));
+        }
+    }
+}
+
 /// The date and time pickers of a new event in Calendar.
 struct PickerScene {
     dark: bool,
@@ -877,8 +1115,20 @@ fn main() {
         lift(&dir);
         return;
     }
+    if std::env::args().nth(2).as_deref() == Some("phone") {
+        phone(&dir);
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("search") {
         search(&dir);
+        return;
+    }
+    if std::env::args().nth(2).as_deref() == Some("container") {
+        container(&dir);
+        return;
+    }
+    if std::env::args().nth(2).as_deref() == Some("more") {
+        more(&dir);
         return;
     }
     if std::env::args().nth(2).as_deref() == Some("picker") {
@@ -903,6 +1153,12 @@ fn main() {
     }
     if let (Some("maps"), Some(frame)) = (std::env::args().nth(2).as_deref(), std::env::args().nth(3)) {
         maps(&dir, &frame);
+        return;
+    }
+    if let (Some("music"), Some(page), Some(sets)) =
+        (std::env::args().nth(2).as_deref(), std::env::args().nth(3), std::env::args().nth(4))
+    {
+        music(&dir, &page, &sets);
         return;
     }
     if std::env::args().nth(2).as_deref() == Some("store") {

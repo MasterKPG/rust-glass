@@ -403,7 +403,7 @@ impl Widget for DatePicker<'_> {
         let color = if s.wheels || r.held { tint } else { ui.surface.text_color() };
         let mut p = ui.painter();
         p.text(vec2(at.x, at.y - title_text.size.y * 0.5), &title_text, color);
-        chevron(&mut p, vec2(end + 10.5, at.y), vec2(7.0, 12.0), fade * FRAC_PI_2, 2.3, tint);
+        chevron(&mut p, vec2(end + 10.5, at.y), vec2(7.0, 12.0), fade * FRAC_PI_2, 1.6, tint);
         ui.focus_ring(title_id, hit.shrink(6.0), Corner::Capsule);
 
         let opacity = ui.opacity;
@@ -436,7 +436,7 @@ impl Widget for DatePicker<'_> {
                     ink = ui.surface.tertiary_color();
                 }
                 let angle = if i == 0 { PI } else { 0.0 };
-                chevron(&mut ui.painter(), at, vec2(11.0, 18.0), angle, 2.8, ink);
+                chevron(&mut ui.painter(), at, vec2(11.0, 18.0), angle, 1.9, ink);
             }
             let grid = Rect { min: rect.min + vec2(0.0, HEAD), max: rect.max };
             if !s.wheels {

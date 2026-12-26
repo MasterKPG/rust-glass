@@ -239,6 +239,113 @@ fn a_wide_rainbow_has_no_steps() {
     assert!(step < 28, "the rainbow has a step of {step}");
 }
 
+/// The colors of the pixels in the box around a bar of glass, 280 by 70, that
+/// lies over upright white lines on black.
+fn over_lines(host: &mut Headless, material: Material, tint: f32) -> Vec<[i32; 3]> {
+    host.ctx.theme.dark = true;
+    host.ctx.theme.glass_tint = tint;
+    let mut app = Over {
+        paint: |ctx: &mut Context| {
+            let r = ctx.screen;
+            let mut p = ctx.background();
+            p.fill(r.expand(64.0), 0.0, Color::BLACK);
+            for x in (0..16).map(|i| i as f32 * 20.0) {
+                p.fill(Rect::from_min_size(vec2(x, 0.0), vec2(6.0, r.height())), 0.0, Color::WHITE);
+            }
+        },
+        glass: || {
+            let r = Rect::from_center_size(vec2(160.0, 120.0), vec2(280.0, 70.0));
+            Glass::new(r, Corner::Capsule, material)
+        },
+    };
+    host.step(&mut app, 1.0 / 60.0, &[]);
+    let p = host.pixels();
+    let at = (85..155).flat_map(|y| (20..300).map(move |x| (y * 320 + x) * 4));
+    at.map(|i| [p[i], p[i + 1], p[i + 2]].map(i32::from)).collect()
+}
+
+/// Paints large shapes whole, or in tiles too small for a middle of their own.
+struct Large {
+    tiles: bool,
+    image: Option<ImageId>,
+}
+
+impl App for Large {
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        let image = *self.image.get_or_insert_with(|| {
+            let at = |i: usize| [(i % 97) as u8 * 2, (i / 97) as u8 * 3, (i % 7) as u8 * 36, 255];
+            ctx.add_image(97, 61, (0..97 * 61).flat_map(at).collect())
+        });
+        let screen = ctx.screen;
+        let size = if self.tiles { 80.0 } else { 320.0 };
+        for (x, y) in (0..4).flat_map(|y| (0..4).map(move |x| (x as f32 * size, y as f32 * size))) {
+            let tile = Rect::from_min_size(vec2(x, y), vec2(size, size));
+            if !tile.intersects(&screen) {
+                continue;
+            }
+            region(ctx, ("tile", x as u32, y as u32), tile, |ui| {
+                let mut p = ui.painter();
+                p.clip = tile;
+                let uv = Rect::from_min_size(vec2(0.1, 0.0), vec2(0.8, 1.0));
+                p.image(screen, 0.0, image, uv, Color::WHITE);
+                let feather = Feather { top: 24.0, ..Default::default() };
+                let mask = p.add_mask(screen.expand(-10.0), Corner::Radius(30.0), false, feather);
+                p.with_mask(mask, |p| {
+                    let card = Rect::from_min_size(vec2(6.5, 20.25), vec2(290.0, 190.5));
+                    p.fill(card, Corner::Radius(40.0), Color::rgb(0.9, 0.2, 0.4).alpha(0.6));
+                    // Cut by nothing but the mask.
+                    p.fill(screen.expand(20.0), 0.0, Color::GREEN.alpha(0.3));
+                });
+            });
+        }
+    }
+}
+
+/// The middle of a large shape is drawn by a shorter shader than its edges.
+#[test]
+fn large_shapes_look_the_same_in_one_piece_and_in_tiles() {
+    let Some(mut host) = host() else { return };
+    let mut app = Large { tiles: false, image: None };
+    let mut draw = |tiles| {
+        app.tiles = tiles;
+        host.step(&mut app, 1.0 / 60.0, &[]);
+        host.pixels()
+    };
+    let (whole, tiles) = (draw(false), draw(true));
+    let most = whole.iter().zip(&tiles).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(most <= Some(1), "they differ by {most:?}");
+    assert!(whole.as_chunks::<4>().0.windows(2).any(|p| p[0] != p[1]), "nothing was drawn");
+}
+
+/// Bars and buttons of iOS 27 bend the picture at their edge in its own
+/// colors. The rainbows belong to the drop that is held over a tab bar.
+#[test]
+fn only_a_held_drop_splits_light_into_a_rainbow() {
+    let Some(mut host) = host() else { return };
+    let fringes = |c: &[[i32; 3]]| {
+        (c.iter().map(|c| c[0] - c[2]).max().unwrap(), c.iter().map(|c| c[2] - c[0]).max().unwrap())
+    };
+    let (red, blue) = fringes(&over_lines(&mut host, Material::REGULAR, Theme::DEFAULT_GLASS_TINT));
+    assert!(red <= 2 && blue <= 2, "a bar at rest has fringes: {red} {blue}");
+    let (red, blue) = fringes(&over_lines(&mut host, Material::BLOB, Theme::DEFAULT_GLASS_TINT));
+    assert!(red > 80 && blue > 80, "a held drop has a red and a blue fringe: {red} {blue}");
+}
+
+/// The glass of iOS 27 is a sharp picture under a wide haze, and its
+/// transparency setting moves the share of the haze.
+#[test]
+fn the_haze_of_glass_follows_the_transparency_setting() {
+    let Some(mut host) = host() else { return };
+    let contrast = [0.0, 0.35, 0.7].map(|tint| {
+        let c = over_lines(&mut host, Material::REGULAR, tint);
+        // The middle row, away from the bend at the ends.
+        let inside = c[35 * 280 + 60..35 * 280 + 220].iter().map(|c| c[1]);
+        inside.clone().max().unwrap() - inside.min().unwrap()
+    });
+    assert!(contrast[0] > contrast[1] + 15 && contrast[1] > contrast[2] + 15, "{contrast:?}");
+    assert!(contrast[2] > 5, "the lines still show through: {contrast:?}");
+}
+
 /// A sheet in the right half of a white window.
 struct Half {
     open: bool,

@@ -64,6 +64,10 @@ struct Glass {
     // The inside of the body that is drawn at half resolution, in pixels.
     // Empty (zero size) when the whole element is drawn here.
     interior: vec4f,
+
+    haze: f32,          // share of the wide blur over the sharp backdrop
+    haze_radius: f32,
+    pad: vec2f,
 };
 
 struct GShape {
@@ -73,7 +77,21 @@ struct GShape {
     power: f32,
     corners: u32,
     tint: vec4f,
+    // Shares of the blend, the refraction and the shadow of the element.
+    fuse: f32,
+    refraction: f32,
+    shadow: f32,
+    brightness: f32,
+    glow_pos: vec2f,    // where a press lights the shape
+    glow: f32,
+    pad: f32,
 };
+
+// How far from the middle the haze is looked up and how far each lookup is
+// blurred, as shares of its radius. The renderer captures as much around the
+// glass, see `glass_reach`.
+const HAZE_STEP: f32 = 0.6;
+const HAZE_BLUR: f32 = 0.8;
 
 @group(0) @binding(3) var<storage, read> glasses: array<Glass>;
 @group(0) @binding(4) var<storage, read> gshapes: array<GShape>;
@@ -119,13 +137,18 @@ struct Field {
     // How fast `d` changes, 1 away from blends. Where two outlines that face
     // each other blend it falls to 0 half way between them.
     slope: f32,
+    refraction: f32,
+    shadow: f32,
+    brightness: f32,
+    glow: vec3f,        // position and strength
 };
 
 // Union of the group's shapes with a smooth minimum, so nearby shapes merge
 // like drops of liquid. The blend is widest where the outlines face each
 // other and falls to a plain union where they face the same way, so two
 // shapes bridge across the gap between them and keep the rest of their
-// outline: a narrow liquid neck instead of a swelling of both shapes.
+// outline: a narrow liquid neck instead of a swelling of both shapes. Each
+// shape has a share of the blend, and two blend as far as both take part.
 fn union_k(k: f32, na: vec2f, nb: vec2f) -> f32 {
     return max(k * clamp(0.5 - 0.5 * dot(na, nb), 0.0, 1.0), 0.001);
 }
@@ -138,14 +161,24 @@ fn field(start: u32, count: u32, k: f32, p: vec2f) -> Field {
     f.n = f0.yz;
     f.tint = s0.tint;
     f.half = min(s0.half.x, s0.half.y);
+    f.refraction = s0.refraction;
+    f.shadow = s0.shadow;
+    f.brightness = s0.brightness;
+    f.glow = vec3f(s0.glow_pos, s0.glow);
+    var share = s0.fuse;
     for (var i = 1u; i < count; i++) {
         let s = gshapes[start + i];
         let b = sd_squircle(p - s.center, s.half, s.radius, s.power, s.corners);
-        let kk = union_k(k, f.n, b.yz);
+        let kk = union_k(k * min(share, s.fuse), f.n, b.yz);
         let t = clamp(0.5 + 0.5 * (b.x - f.d) / kk, 0.0, 1.0);
         f.n = mix(b.yz, f.n, t);
         f.tint = mix(s.tint, f.tint, t);
         f.half = mix(min(s.half.x, s.half.y), f.half, t);
+        f.refraction = mix(s.refraction, f.refraction, t);
+        f.shadow = mix(s.shadow, f.shadow, t);
+        f.brightness = mix(s.brightness, f.brightness, t);
+        f.glow = mix(vec3f(s.glow_pos, s.glow), f.glow, t);
+        share = mix(s.fuse, share, t);
         f.d = mix(b.x, f.d, t) - kk * t * (1.0 - t);
     }
     f.slope = 1.0;
@@ -162,12 +195,14 @@ fn field_d(start: u32, count: u32, k: f32, p: vec2f) -> f32 {
     let f0 = sd_squircle(p - s0.center, s0.half, s0.radius, s0.power, s0.corners);
     var d = f0.x;
     var n = f0.yz;
+    var share = s0.fuse;
     for (var i = 1u; i < count; i++) {
         let s = gshapes[start + i];
         let b = sd_squircle(p - s.center, s.half, s.radius, s.power, s.corners);
-        let kk = union_k(k, n, b.yz);
+        let kk = union_k(k * min(share, s.fuse), n, b.yz);
         let t = clamp(0.5 + 0.5 * (b.x - d) / kk, 0.0, 1.0);
         n = mix(b.yz, n, t);
+        share = mix(s.fuse, share, t);
         d = mix(b.x, d, t) - kk * t * (1.0 - t);
     }
     return d;
@@ -181,11 +216,12 @@ fn bevel(t: f32) -> f32 {
 }
 
 // Displacement along the outward normal at `depth` pixels below the outline.
-// `w` widens the curved part for one color.
-fn lens(g: Glass, depth: f32, side: f32, w: f32) -> f32 {
+// `inner` is how far the edge bends inwards, and `w` widens the curved part
+// for one color.
+fn lens(g: Glass, inner: f32, depth: f32, side: f32, w: f32) -> f32 {
     let wide = clamp(1.0 + 1.5 * w, 0.4, 3.0);
     var d = g.outer_amount * bevel(depth / max(g.outer_height, 0.5))
-        - g.inner_amount * mix(1.0, side, g.tint.x) * bevel(depth / max(g.inner_height * wide, 0.5));
+        - inner * mix(1.0, side, g.tint.x) * bevel(depth / max(g.inner_height * wide, 0.5));
     if (g.pinch > 0.0) {
         // It sets in right at the outline and runs out smoothly inside.
         let t = clamp(depth / max(g.pinch_width, 1.0), 0.0, 1.0);
@@ -250,6 +286,15 @@ fn sample_wide(p: vec2f, r: f32) -> vec3f {
         return textureSampleLevel(backdrop, samp, q / G.tex_size, lod).rgb;
     }
     return bicubic(q / G.tex_size, lod);
+}
+
+// The haze: four lookups around `p` spread further than the last blur level.
+fn sample_haze(p: vec2f, r: f32) -> vec3f {
+    let e = r * HAZE_STEP;
+    return 0.25 * (sample_wide(p + vec2f(e, 0.0), r * HAZE_BLUR)
+        + sample_wide(p - vec2f(e, 0.0), r * HAZE_BLUR)
+        + sample_wide(p + vec2f(0.0, e), r * HAZE_BLUR)
+        + sample_wide(p - vec2f(0.0, e), r * HAZE_BLUR));
 }
 
 // Brightness of the glass over a backdrop of brightness `l`: it rises from
@@ -324,6 +369,8 @@ fn inner_ring(g: Glass, p: vec2f) -> f32 {
 
 fn shade(g: Glass, p: vec2f) -> vec4f {
     let f = field(g.shape_start, g.shape_count, g.fuse, p);
+    let inner = g.inner_amount * f.refraction;
+    let shadow = g.shadow * f.shadow;
     let d = f.d;
     let n = f.n;
     let cov = edge_aa(d);
@@ -331,13 +378,13 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
     // Shadow, under the glass and tinted by the light that passed through it.
     var under = vec4f(0.0);
     var ring = 0.0;
-    if ((cov < 1.0 || g.shadow_hollow > 0.0) && g.shadow > 0.001) {
+    if ((cov < 1.0 || g.shadow_hollow > 0.0) && shadow > 0.001) {
         let ds = field_d(g.shape_start, g.shape_count, g.fuse, p - vec2f(0.0, g.shadow_y));
         ring = hollow_shadow(g, ds) * g.shadow_hollow;
         let full = 1.0 / (1.0 + exp(ds / (g.shadow_radius * 0.38)));
         let soft = full * (1.0 - g.shadow_hollow) + ring;
         let contact = exp(-max(d, 0.0) / (1.2 * G.ppp)) * min(g.dark_edge, 0.3) * 0.30 * (1.0 - g.shadow_hollow) * (1.0 - g.edge_sides);
-        let a = clamp(g.shadow * soft + contact * g.opacity, 0.0, 1.0);
+        let a = clamp(shadow * soft + contact * g.opacity, 0.0, 1.0);
         var rgb = vec3f(0.0);
         if (g.shadow_tint > 0.0 && a > 0.004 && G.quality < 1.5) {
             // Light that crossed the body: from the middle, widely spread.
@@ -390,7 +437,7 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
         let corner = g.dispersion * 2.0 * n.x * n.y * g.tint.y;
         let base = g.origin + (p - g.origin) / max(g.magnify, 0.05);
         let side = n.x * n.x * n.x * n.x;
-        let shift = lens(g, depth, side, 0.0);
+        let shift = lens(g, inner, depth, side, 0.0);
         // How much of the strip from outside the body, which the pinch pulls
         // in, shows here.
         var strip = 0.0;
@@ -404,7 +451,7 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
         let apart = abs(across.x) + abs(across.y);
         // How many backdrop pixels one screen pixel covers along the normal.
         // Near the rim this grows quickly, so those pixels are supersampled.
-        let foot = abs(1.0 - lens(g, depth + 0.5, side, 0.0) + lens(g, max(depth - 0.5, 0.0), side, 0.0));
+        let foot = abs(1.0 - lens(g, inner, depth + 0.5, side, 0.0) + lens(g, inner, max(depth - 0.5, 0.0), side, 0.0));
         // The rim of real glass stays clearer than its body.
         var blur = g.blur * mix(0.45, 1.0, smoothstep(0.0, max(g.inner_height, 1.0), depth));
 
@@ -426,9 +473,11 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
                 let t = (f32(i) + 0.5) / f32(steps);
                 // Wavelength and sub pixel depth run through different orders.
                 let sub = (f32((i * 5 + 2) % steps) + 0.5) / f32(steps) - 0.5;
-                let w = max(vec3f(1.0) - abs(vec3f(t) - vec3f(0.0, 0.5, 1.0)) * 1.9, vec3f(0.0));
+                // Colors that stay together share their samples.
+                let hues = max(vec3f(1.0) - abs(vec3f(t) - vec3f(0.0, 0.5, 1.0)) * 1.9, vec3f(0.0));
+                let w = select(vec3f(1.0), hues, spread > 0.01);
                 let hue = 1.0 - 2.0 * t;
-                let k = lens(g, max(depth + sub, 0.0), side, corner * hue) * (1.0 + dispersion * hue) - sub;
+                let k = lens(g, inner, max(depth + sub, 0.0), side, corner * hue) * (1.0 + dispersion * hue) - sub;
                 sum += sample_bg(base + n * k + across * hue, rr) * w;
                 wsum += w;
             }
@@ -442,6 +491,12 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
             } else {
                 c = sample_bg(base + n * shift, blur);
             }
+        }
+
+        // The haze over the sharp picture. It is too soft to show the bend and
+        // only follows it a little.
+        if (g.haze > 0.0) {
+            c = mix(c, sample_haze(base + n * shift * 0.25, g.haze_radius), g.haze);
         }
 
         // Light from the wider surroundings spills onto the edge.
@@ -478,7 +533,7 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
         c = mix(c, vec3f(1.0), g.inner_glow * e * e * far * op * (1.0 - g.edge_sides));
 
         // The hollow shadow of clear glass, seen through the glass itself.
-        c *= 1.0 - g.shadow * ring * op;
+        c *= 1.0 - shadow * ring * op;
 
         // Dark line just inside the outline, on glass without the line around
         // it, then the specular rim on top. Both are soft profiles of the
@@ -509,13 +564,13 @@ fn shade(g: Glass, p: vec2f) -> vec4f {
         let added = g.rim * by_level * mix(0.33, 0.72, g.tint.z) * g.edge_sides * op;
         c = min(c + vec3f(added), vec3f(1.0));
 
-        c = mix(c, vec3f(1.0), g.brightness * op);
+        c = mix(c, vec3f(1.0), f.brightness * op);
 
         // Press light: an exposure, strongest at the touch, with a part that
         // covers the whole glass. Fitted to iOS 27 Weather within 4 of 255.
-        if (g.glow > 0.001) {
-            let q = (p - g.glow_pos) / max(g.glow_radius, 1.0);
-            let w = g.glow * (0.27 + 0.73 * exp(-dot(q, q) * 1.6));
+        if (f.glow.z > 0.001) {
+            let q = (p - f.glow.xy) / max(g.glow_radius, 1.0);
+            let w = f.glow.z * (0.27 + 0.73 * exp(-dot(q, q) * 1.6));
             let lit = (1.0 + w) * (c + 0.42 * w * (c - vec3f(luma(c))));
             // Glass with a color of its own keeps it.
             let pale = mix(c, vec3f(1.0), 0.25 * w);

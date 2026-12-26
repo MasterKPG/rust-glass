@@ -7,10 +7,12 @@ use crate::context::{Context, Cursor, Id, Order, Sense};
 use crate::geometry::{Rect, Vec2, lerp, smoothstep, vec2, within};
 use crate::icon::Icon;
 use crate::input::Key;
-use crate::material::{Corner, Glass, GlassShape, GlassShapes, Material};
+use crate::material::{Corner, Glass, GlassPart, GlassShape, GlassShapes, Material};
 use crate::paint::Feather;
 use crate::text::{TextStyle, Weight};
+use crate::theme::Surface;
 use crate::widgets::bars::{glyph, lerp_rect, search_edit};
+use crate::widgets::merge::Merge;
 use crate::widgets::press::{PressEffect, glow_tuning};
 use crate::widgets::thumb::{ThumbFlex, drag_target, load_thumb, store_thumb, thumb_rect};
 
@@ -50,9 +52,9 @@ pub struct TabBarResponse {
 
 /// The search circle beside a bar, the least room between them, and how wide
 /// the two are together. Its open field and close button are lower.
-/// Measured on iOS 27 Photos at 60 fps.
+/// Measured on iOS 27 Photos at 60 fps, the least room on Phone.
 const CIRCLE: f32 = 62.0;
-const CIRCLE_GAP: f32 = 14.0;
+const CIRCLE_GAP: f32 = 7.5;
 const ROW: f32 = 352.0;
 const FIELD: f32 = 48.0;
 const FIELD_GAP: f32 = 8.0;
@@ -73,15 +75,37 @@ struct SearchState {
     focus: bool,
     near: Spring,
     far: Spring,
+    /// Between the field and its close button.
+    merge: Merge,
+    /// Between the bar and the circle.
+    beside: Merge,
 }
+
+/// The search circle while it is drawn as one surface with the bar beside it.
+struct Mate {
+    rect: Rect,
+    glow: Option<(Vec2, f32)>,
+    merge: Merge,
+    /// Set once the bar has drawn it.
+    surface: Option<Surface>,
+}
+
+/// A held bar swells towards the search circle. Closer than this they flow
+/// together, over a blend this wide. On iOS 27 Phone the two are one drop with
+/// a thin neck while the bar is held, and part when it is let go.
+const MATE_REACH: f32 = 4.0;
+const MATE_FUSE: f32 = 8.0;
+
+/// Width of the blend between glass that parts from a bar, in points. The
+/// close button of iOS 27 Photos leaves its field with a tight crease and
+/// lets go as soon as there is a gap.
+const CREASE: f32 = 3.0;
 
 /// Size of the icons, and in the button of a minimized bar. The symbols of
 /// iOS 27 Phone and App Store are 24 to 26 points wide, about four fifths of
-/// this.
+/// this. Their lines are 2.1 points wide.
 const ICON: f32 = 31.0;
 const ICON_MINIMIZED: f32 = 23.0;
-/// Their lines, 3.4 points wide as the magnifier of the App Store.
-const ICON_STROKE: f32 = 2.6;
 /// Shade of the resting selection on light and on dark glass.
 const PILL: (f32, f32) = (0.083, 0.50);
 
@@ -137,6 +161,8 @@ struct Minimize {
     /// A press expanded the minimized bar; it stays open until it is
     /// minimized again.
     held_open: bool,
+    /// Between the button and the search button, which part as one drop.
+    merge: Merge,
 }
 
 impl<'a> TabBar<'a> {
@@ -216,7 +242,7 @@ impl<'a> TabBar<'a> {
         }
         let Some((query, hint)) = self.query.take() else {
             let place = self.place(ctx, center, 0.0);
-            return self.show_bar(ctx, id, place, false, 0.0);
+            return self.show_bar(ctx, id, place, false, 0.0, &mut None);
         };
         let place = self.place(ctx, center, CIRCLE + CIRCLE_GAP);
         let row = place.row;
@@ -226,6 +252,8 @@ impl<'a> TabBar<'a> {
             focus: false,
             near: Spring::new(0.0),
             far: Spring::new(0.0),
+            merge: Merge::new(0.0),
+            beside: Merge::new(MATE_FUSE),
         });
         let was = s.open;
         if s.open && ctx.input.take_key(Key::Escape) {
@@ -235,13 +263,36 @@ impl<'a> TabBar<'a> {
         self.minimized |= s.open;
         // The tabs shrink towards their button and are gone once the field
         // is over them.
-        let mut out = self.show_bar(ctx, id, place, true, smoothstep(0.1, 0.5, near));
-
         let layer = ctx.layer(id, Order::Bar);
         let cy = row.center().y;
         let from_right = |inset: f32, size: f32| {
             Rect::from_center_size(vec2(row.max.x - inset - size * 0.5, cy), Vec2::splat(size))
         };
+        let (button, end) = (id.with("search button"), id.with("search close"));
+        let motion = if ctx.theme.reduce_motion { 0.0 } else { SWELL };
+        let swollen = |press: &PressEffect| press.rect.expand(CIRCLE * motion * press.amount.max(0.0));
+        // With the bar in reach the closed circle is part of its glass.
+        let rest = from_right(0.0, CIRCLE);
+        let gap = rest.min.x - place.bar.max.x;
+        let early = (!s.open && !self.minimized && near.abs() < 0.002 && gap < 2.0 * MATE_FUSE).then(|| {
+            let r = ctx.interact(button, rest, Rect::EVERYTHING, layer, Sense::Click);
+            (r, PressEffect::update(ctx, &r, 1.0))
+        });
+        let mut mate = early.as_ref().filter(|(r, _)| !r.clicked).map(|(_, press)| Mate {
+            rect: swollen(press),
+            glow: press.glow,
+            merge: s.beside,
+            surface: None,
+        });
+        let mut out = self.show_bar(ctx, id, place, true, smoothstep(0.1, 0.5, near), &mut mate);
+        let shown = mate.and_then(|m| {
+            s.beside = m.merge;
+            m.surface
+        });
+        if shown.is_none() {
+            s.beside = Merge::new(gap);
+        }
+
         let small = from_right(MINIMIZED_INSET, MINIMIZED);
         let circle = lerp_rect(from_right(0.0, CIRCLE), small, out.minimized * (1.0 - near.clamp(0.0, 1.0)));
         let close = from_right(0.0, FIELD);
@@ -251,7 +302,6 @@ impl<'a> TabBar<'a> {
         };
         // At rest the circle is a button, and open its end is the close
         // button. The one in use lies on top.
-        let (button, end) = (id.with("search button"), id.with("search close"));
         let mut hit = |id: Id, rect: Rect, on: bool| {
             let sense = if on { Sense::Click } else { Sense::Hover };
             ctx.interact(id, rect, Rect::EVERYTHING, layer, sense)
@@ -261,9 +311,9 @@ impl<'a> TabBar<'a> {
             (r, hit(end, close, true))
         } else {
             let r_end = hit(end, close, false);
-            (hit(button, circle, true), r_end)
+            (early.as_ref().map_or_else(|| hit(button, circle, true), |e| e.0), r_end)
         };
-        let press = PressEffect::update(ctx, &r, 1.0);
+        let press = early.map_or_else(|| PressEffect::update(ctx, &r, 1.0), |e| e.1);
         let press_end = PressEffect::update(ctx, &r_end, 1.0);
         let (now, name, hit) =
             if s.open { (end, Icon::Close.name(), close) } else { (button, Icon::Search.name(), circle) };
@@ -293,8 +343,7 @@ impl<'a> TabBar<'a> {
         }
         let (near, far) = (s.near.value, s.far.value);
         let fade = ctx.animate_bool(id.with("search fade"), s.open, Tuning::new(0.12, 1.0)).clamp(0.0, 1.0);
-        let motion = if ctx.theme.reduce_motion { 0.0 } else { SWELL };
-        let start = press.rect.expand(CIRCLE * motion * press.amount.max(0.0));
+        let start = swollen(&press);
         let closing = press_end.rect.expand(FIELD * motion * press_end.amount.max(0.0));
         let body = lerp_rect(start, field, near);
         let body = Rect { min: body.min, max: vec2(lerp(start.max.x, field.max.x, far), body.max.y) };
@@ -305,24 +354,34 @@ impl<'a> TabBar<'a> {
         if near > 0.002 {
             shapes.push(GlassShape::new(drop, Corner::Capsule));
         }
-        let mut glass = Glass::group(shapes, ctx.theme.regular);
-        let surface = ctx.prepare_glass(button, &mut glass, true).surface();
+        let apart = body.distance(&drop);
+        if s.merge.step(apart, apart, CREASE * 0.5, |t| ctx.tuning(t), dt) {
+            ctx.request_repaint();
+        }
+        let mut glass = Glass::group(shapes, ctx.theme.regular).fuse(CREASE * s.merge.blend());
+        let own = ctx.prepare_glass(button, &mut glass, true).surface();
+        let surface = shown.unwrap_or(own);
         glass.glow = if s.open { press_end.glow.or(press.glow) } else { press.glow };
         let color = surface.text_color();
+        // The symbols inside the field are gray, as its hint.
+        let quiet = surface.secondary_color();
         let mut p = ctx.painter(layer, Rect::EVERYTHING);
-        p.glass(&glass);
+        if shown.is_none() {
+            p.glass(&glass);
+        }
         let k = lerp(press.scale, 1.0, near.clamp(0.0, 1.0));
         let (size, stroke) = glyph(Icon::Search);
         let at = body.min.x + lerp(start.width() * 0.5, 23.0, near.clamp(0.0, 1.0));
         // The light of a press drowns the magnifier until the field opens.
-        let seen = color.fade((1.0 - press.amount).max(near).clamp(0.0, 1.0));
+        let seen =
+            color.lerp(quiet, near.clamp(0.0, 1.0)).fade((1.0 - press.amount).max(near).clamp(0.0, 1.0));
         // Bar icons are drawn for glass 48 points tall.
         let size = lerp(size * 1.2, size, near.clamp(0.0, 1.0)) * k;
         p.icon_with_stroke(vec2(at, cy), size, Icon::Search, seen, stroke);
         if fade > 0.002 {
             let ink = color.fade(fade);
             let (size, stroke) = glyph(Icon::Mic);
-            p.icon_with_stroke(vec2(body.max.x - 26.0, cy), size, Icon::Mic, ink, stroke);
+            p.icon_with_stroke(vec2(body.max.x - 26.0, cy), size, Icon::Mic, quiet.fade(fade), stroke);
             let (size, stroke) = glyph(Icon::Close);
             p.icon_with_stroke(drop.center(), size * press_end.scale, Icon::Close, ink, stroke);
         }
@@ -361,7 +420,16 @@ impl<'a> TabBar<'a> {
 
     /// Shows the bar itself. With a circle `beside` it the search is outside
     /// the bar, and `hidden` fades the bar while the search covers it.
-    fn show_bar(self, ctx: &mut Context, id: Id, place: Place, beside: bool, hidden: f32) -> TabBarResponse {
+    /// While the bar is open it draws the circle `mate` with its own glass.
+    fn show_bar(
+        self,
+        ctx: &mut Context,
+        id: Id,
+        place: Place,
+        beside: bool,
+        hidden: f32,
+        mate: &mut Option<Mate>,
+    ) -> TabBarResponse {
         let n = self.tabs.len();
         let Place { pitch, pill, bar, row } = place;
         let row = if beside { row } else { bar };
@@ -479,13 +547,26 @@ impl<'a> TabBar<'a> {
             }
             let pitch_at = |i: usize| bar.min.x + pad + pill.x * 0.5 + pitch * i as f32;
             self.draw_minimized(
-                ctx, id, layer, bar, pill, m, &left, &right, &pitch_at, mn.shown, search, hidden,
+                ctx,
+                id,
+                layer,
+                bar,
+                pill,
+                m,
+                &left,
+                &right,
+                &pitch_at,
+                mn.shown,
+                search,
+                hidden,
+                &mut mn.merge,
             );
             ctx.set(id.with("minimize"), mn);
             let minimized = mn.width.value.clamp(0.0, 1.0);
             let changed = before != *self.selected;
             return TabBarResponse { changed, accessory, minimized, searching: false };
         }
+        mn.merge = Merge::default();
         ctx.set(id.with("minimize"), mn);
         let r = ctx.interact(id, bar, Rect::EVERYTHING, layer, Sense::Drag);
         ctx.focusable(id);
@@ -561,13 +642,30 @@ impl<'a> TabBar<'a> {
         let glow_at = center + glow_at;
 
         let mut g = Glass::new(body, Corner::Capsule, ctx.theme.regular);
+        if let Some(mate) = mate {
+            // Reduced motion leaves out the flow between them.
+            let reach = if ctx.theme.reduce_motion { 0.0 } else { MATE_REACH };
+            let gap = mate.rect.min.x - body.max.x;
+            if mate.merge.step(gap, gap, reach, |t| ctx.tuning(t), ctx.dt) {
+                ctx.request_repaint();
+            }
+            g.shapes.push(GlassShape::new(mate.rect, Corner::Capsule));
+            g = g.fuse(MATE_FUSE);
+        }
         let a = ctx.prepare_glass(id, &mut g, true);
         g = g.glow(glow_at, glow * lerp(0.5, 0.2, a.darkness));
         g.brightness = 0.045 * press;
         let s = a.surface();
+        if let Some(mate) = mate {
+            let fuse = mate.merge.blend();
+            let part =
+                GlassPart { fuse, refraction: 1.0, shadow: 1.0, brightness: g.brightness, glow: g.glow };
+            g.parts = vec![part, GlassPart { brightness: 0.0, glow: mate.glow, ..part }];
+            mate.surface = Some(s);
+        }
         let accent = ctx.theme.accent;
         let accent = if a.darkness > 0.5 { accent.lerp(Color::WHITE, 0.15) } else { accent };
-        // At the clearest setting the blob is pure glass. Towards tinted it gets
+        // Up to the middle of the setting the blob is pure glass. Towards tinted it gets
         // a milky body under the labels and bends less.
         let veil = ctx.theme.tab_blob_veil();
         let mut m = ctx.theme.blob;
@@ -609,7 +707,7 @@ impl<'a> TabBar<'a> {
         let draw = |p: &mut crate::paint::Painter, c: Color, k: f32| {
             for (i, label) in labels.iter().enumerate() {
                 let m = vec2(to_x(at(i)), center.y);
-                p.icon_with_stroke(m + vec2(0.0, -7.5) * k, ICON * k, self.tabs[i].0, c, ICON_STROKE);
+                p.icon(m + vec2(0.0, -7.5) * k, ICON * k, self.tabs[i].0, c);
                 let lr = Rect::from_center_size(m + vec2(0.0, 14.5) * k, label.size);
                 p.text_centered(lr, label, c, k);
             }
@@ -655,6 +753,7 @@ impl<'a> TabBar<'a> {
         shown: usize,
         search: bool,
         hidden: f32,
+        merge: &mut Merge,
     ) {
         if hidden >= 1.0 {
             return;
@@ -665,9 +764,15 @@ impl<'a> TabBar<'a> {
         let cell = Rect::from_center_size(vec2(at(n - 1), cy), pill);
         let mut shapes = vec![GlassShape::new(body, Corner::Capsule)];
         if search {
-            shapes.push(GlassShape::new(lerp_rect(cell, search_button.rect, m), Corner::Capsule));
+            let end = lerp_rect(cell, search_button.rect, m);
+            shapes.push(GlassShape::new(end, Corner::Capsule));
+            let dt = ctx.dt;
+            let apart = body.distance(&end);
+            if merge.step(apart, apart, CREASE * 0.5, |t| ctx.tuning(t), dt) {
+                ctx.request_repaint();
+            }
         }
-        let mut g = Glass::group(shapes, ctx.theme.regular);
+        let mut g = Glass::group(shapes, ctx.theme.regular).fuse(CREASE * merge.blend());
         let a = ctx.prepare_glass(id, &mut g, true);
         // The light of a press goes as the bar grows back.
         let lit = if search_button.amount > button.amount { search_button.glow } else { button.glow };
@@ -695,12 +800,12 @@ impl<'a> TabBar<'a> {
             let rest = vec2(at(i), cy - 7.5);
             if i == shown && !is_search {
                 let c = rest.lerp(button.rect.center(), m);
-                p.icon_with_stroke(c, size * lerp(1.0, button.scale, m), *icon, color, ICON_STROKE);
+                p.icon(c, size * lerp(1.0, button.scale, m), *icon, color);
             } else if is_search {
                 let c = rest.lerp(search_button.rect.center(), m);
-                p.icon_with_stroke(c, size * lerp(1.0, search_button.scale, m), *icon, color, ICON_STROKE);
+                p.icon(c, size * lerp(1.0, search_button.scale, m), *icon, color);
             } else if fade > 0.002 {
-                p.icon_with_stroke(rest, ICON, *icon, color.fade(fade), ICON_STROKE);
+                p.icon(rest, ICON, *icon, color.fade(fade));
             }
             if fade > 0.002 {
                 let lr = Rect::from_center_size(vec2(at(i), cy + 14.5), label.size);
@@ -767,5 +872,72 @@ mod tests {
             assert_eq!(thumb.lift.value, 0.0, "frame {i}");
         }
         assert!(open > 30);
+    }
+
+    #[test]
+    fn a_held_bar_flows_into_its_search_circle_and_parts_when_let_go() {
+        // iOS 27 Phone.
+        let tabs = [(Icon::Home, "A"), (Icon::Music, "B"), (Icon::Clock, "C"), (Icon::Star, "D")];
+        let (id, center) = (Id::new("tabs"), vec2(400.0, 540.0));
+        let mut ctx = Context::new();
+        let (mut selected, mut query) = (3, String::new());
+        let mut last = 0.0;
+        for i in 0..180 {
+            let ev = match i {
+                40 => vec![Event::PointerMoved(vec2(center.x + 50.0, center.y)), Event::PointerDown],
+                100 => vec![Event::PointerUp],
+                _ => vec![],
+            };
+            ctx.begin_frame(vec2(800.0, 600.0), 1.0, i as f64 / 60.0, &ev);
+            let bar = TabBar::new(&mut selected, &tabs).max_width(353.0).search(&mut query, "Search");
+            bar.show(&mut ctx, id, center);
+            ctx.end_frame();
+            let pair = ctx.paint.data.glasses.iter().find(|g| g.shape_count == 2).expect("one surface");
+            let blend = ctx.paint.data.gshapes[pair.shape_start as usize].fuse;
+            assert!((blend - last).abs() < 0.4, "frame {i}: {last} to {blend}");
+            last = blend;
+            match i {
+                0..40 | 179 => assert_eq!(blend, 0.0, "frame {i}: at rest they keep their shapes"),
+                99 => assert_eq!(blend, 1.0, "held they are one drop"),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn glass_beside_the_bar_keeps_its_shape_at_rest() {
+        let tabs = [(Icon::Home, "Home"), (Icon::Music, "Library"), (Icon::Search, "Search")];
+        let (id, center) = (Id::new("tabs"), vec2(400.0, 540.0));
+        // The search field with its close button, and the minimized bar with
+        // its search button: a drop splits in motion and nothing pulls after.
+        for field in [true, false] {
+            let mut ctx = Context::new();
+            let (mut selected, mut query, mut blended) = (0, String::new(), false);
+            for i in 0..240 {
+                let t = i as f64 / 60.0;
+                let mut ev = vec![];
+                if field && i == 60 {
+                    let x = center.x + ROW * 0.5 - CIRCLE * 0.5;
+                    ev = vec![Event::PointerMoved(vec2(x, center.y)), Event::PointerDown];
+                } else if field && i == 64 {
+                    ev = vec![Event::PointerUp];
+                }
+                ctx.begin_frame(vec2(800.0, 600.0), 1.0, t, &ev);
+                let bar = TabBar::new(&mut selected, &tabs);
+                let bar = if field {
+                    bar.search(&mut query, "Search")
+                } else {
+                    bar.search_tab().minimized(i >= 60)
+                };
+                bar.show(&mut ctx, id, center);
+                ctx.end_frame();
+                let pair = ctx.paint.data.glasses.iter().find(|g| g.shape_count == 2);
+                blended |= pair.is_some_and(|g| g.fuse > 0.0);
+                if i == 239 {
+                    assert_eq!(pair.expect("two pieces").fuse, 0.0);
+                }
+            }
+            assert!(blended, "they part as one drop");
+        }
     }
 }

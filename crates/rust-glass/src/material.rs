@@ -138,6 +138,15 @@ pub struct Material {
     pub across_dispersion: f32,
     /// Blur radius of the backdrop.
     pub blur: f32,
+    /// How much of a second, widely blurred picture of the backdrop lies over
+    /// the first, from 0 to 1. The first keeps its outlines and its bend, the
+    /// haze takes away its contrast, so labels stay readable. Bars and
+    /// buttons of iOS 27 look like this. [`Theme::glass_tint`] moves it.
+    ///
+    /// [`Theme::glass_tint`]: crate::Theme::glass_tint
+    pub haze: f32,
+    /// Blur radius of the haze.
+    pub haze_radius: f32,
     /// Magnification of the backdrop. 1 shows it at its real size.
     pub magnify: f32,
     /// Brightness that black and white behind light glass turn into. Color
@@ -206,17 +215,19 @@ pub struct Material {
 impl Material {
     /// Controls and bars. Readable over any content.
     pub const REGULAR: Material = Material {
-        refraction: 17.0,
-        depth: 13.0,
+        refraction: 31.0,
+        depth: 14.0,
         outer_refraction: 3.0,
         outer_depth: 4.0,
         pinch: 0.0,
         pinch_width: 20.0,
         sideways: 0.0,
-        dispersion: 0.10,
+        dispersion: 0.0,
         corner_dispersion: 0.0,
         across_dispersion: 0.0,
-        blur: 4.2,
+        blur: 0.6,
+        haze: 0.7,
+        haze_radius: 20.0,
         magnify: 1.0,
         light_range: (0.49, 0.992),
         dark_range: (0.114, 0.585),
@@ -249,6 +260,7 @@ impl Material {
         outer_depth: 4.0,
         dispersion: 0.20,
         blur: 0.5,
+        haze: 0.0,
         light_range: (0.10, 1.0),
         dark_range: (0.04, 0.92),
         range_slope: (0.0, 0.0),
@@ -275,6 +287,7 @@ impl Material {
         outer_depth: 5.0,
         dispersion: 0.10,
         blur: 11.0,
+        haze: 0.0,
         saturation: 1.2,
         dark_range: (0.114, 0.44),
         shadow: 0.126,
@@ -292,6 +305,7 @@ impl Material {
         outer_depth: 1.6,
         dispersion: 0.0,
         blur: 0.0,
+        haze: 0.0,
         light_range: (0.09, 1.0),
         dark_range: (0.083, 1.0),
         range_slope: (0.0, 0.0),
@@ -322,9 +336,9 @@ impl Material {
         sideways: 1.0,
         outer_refraction: 0.0,
         outer_depth: 2.0,
-        pinch: 3.4,
-        pinch_width: 12.0,
-        dispersion: 0.8,
+        pinch: 4.2,
+        pinch_width: 13.0,
+        dispersion: 1.25,
         across_dispersion: 1.0,
         light_range: (0.0, 1.0),
         dark_range: (0.0, 1.0),
@@ -352,8 +366,8 @@ impl Material {
         outer_refraction: 0.0,
         pinch: 0.0,
         sideways: 0.5,
-        dispersion: 0.18,
-        across_dispersion: 0.0,
+        dispersion: 0.3,
+        across_dispersion: 1.0,
         corner_dispersion: 0.0,
         saturation: 1.0,
         inner_glow: 0.0,
@@ -375,6 +389,7 @@ impl Material {
             across_dispersion: 0.0,
             corner_dispersion: 0.0,
             blur: radius,
+            haze: 0.0,
             magnify: 1.0,
             light_range: (0.0, 1.0),
             dark_range: (0.0, 1.0),
@@ -436,6 +451,8 @@ impl Material {
             corner_dispersion: l(self.corner_dispersion, o.corner_dispersion),
             across_dispersion: l(self.across_dispersion, o.across_dispersion),
             blur: l(self.blur, o.blur),
+            haze: l(self.haze, o.haze),
+            haze_radius: l(self.haze_radius, o.haze_radius),
             magnify: l(self.magnify, o.magnify),
             light_range: l2(self.light_range, o.light_range),
             dark_range: l2(self.dark_range, o.dark_range),
@@ -586,10 +603,12 @@ pub struct Glass {
     pub shapes: GlassShapes,
     /// The material.
     pub material: Material,
-    /// Distance in points at which neighbouring shapes start to affect each
-    /// other. Shapes closer than half of it are bridged by a liquid neck
-    /// where their outlines face each other; the rest of their outline keeps
-    /// its shape.
+    /// Width in points of the blend between shapes. Shapes closer than half of
+    /// it are bridged by a liquid neck where their outlines face each other,
+    /// and the rest of their outline keeps its shape. Glass blends while it
+    /// moves: animate it to 0 as shapes come to rest apart, or put them in a
+    /// [`GlassContainer`](crate::widgets::container::GlassContainer), which
+    /// does it for you.
     pub fuse: f32,
     /// How formed the element is, from 0 (absent) to 1. It scales the optics,
     /// not just the opacity, so glass appears by thickening.
@@ -615,6 +634,25 @@ pub struct Glass {
     pub id: Option<crate::Id>,
     /// Measure the backdrop for this slot.
     pub(crate) stat_key: Option<u64>,
+    /// The refraction and shadow of the material before a press raised them.
+    pub(crate) unpressed: Option<(f32, f32)>,
+    /// What sets each shape apart from the rest of the element. Empty when
+    /// they are all alike.
+    pub(crate) parts: Vec<GlassPart>,
+}
+
+/// How one shape of a glass element differs from the others: pieces of glass
+/// drawn as one element keep their own press and blend only with the
+/// neighbour they are merging with.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GlassPart {
+    /// Share of [`Glass::fuse`] the shape blends with, from 0 to 1.
+    pub fuse: f32,
+    /// Share of the refraction and the shadow of the material.
+    pub refraction: f32,
+    pub shadow: f32,
+    pub brightness: f32,
+    pub glow: Option<(Vec2, f32)>,
 }
 
 impl Glass {
@@ -642,6 +680,8 @@ impl Glass {
             glow: None,
             id: None,
             stat_key: None,
+            unpressed: None,
+            parts: Vec::new(),
         }
     }
     /// Sets [`Glass::id`].
@@ -668,6 +708,14 @@ impl Glass {
     pub fn darkness(mut self, darkness: f32) -> Self {
         self.darkness = Some(darkness.clamp(0.0, 1.0));
         self
+    }
+    /// The material as it is without a press.
+    pub(crate) fn at_rest(&self) -> Material {
+        let mut m = self.material;
+        if let Some(rest) = self.unpressed {
+            (m.refraction, m.shadow) = rest;
+        }
+        m
     }
     /// Returns the rectangle around all shapes.
     pub fn bounds(&self) -> Rect {
