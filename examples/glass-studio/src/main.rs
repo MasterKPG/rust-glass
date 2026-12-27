@@ -278,6 +278,9 @@ fn main() {
     example_support::exit_with(if let Some(result) = example_support::compare_flag() {
         result
     } else if let Some(file) = flag("--bench") {
+        // The numbers on the page change from frame to frame, and with them
+        // what it draws again at rest.
+        studio::STILL_STATS.store(true, std::sync::atomic::Ordering::Relaxed);
         example_support::bench::run(&file, capture::interactions)
     } else if let Some(dir) = flag("--sizes") {
         rig::sizes::<GlassStudio>(&dir, &[(380, 620), (720, 620), (1000, 640)])

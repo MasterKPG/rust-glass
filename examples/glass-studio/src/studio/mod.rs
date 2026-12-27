@@ -271,13 +271,14 @@ fn tint(editing: usize, ui: &mut Ui) {
     theme_material_mut(&mut ui.ctx.theme, editing).tint = on.then_some(color);
 }
 
-/// Leaves the times out of the frame line, for renders that must come out
-/// the same every time.
+/// Leaves the numbers out of the frame line, for renders that must come out
+/// the same every time. They describe the frame before, so a line that
+/// changes is drawn again and changes the next one.
 pub(crate) static STILL_STATS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn frame_stats(info: &FrameInfo) -> String {
     if STILL_STATS.load(std::sync::atomic::Ordering::Relaxed) {
-        return format!("Last frame: {} render passes, {} glass elements", info.gpu.passes, info.gpu.glasses);
+        return "Last frame: not shown while measuring".to_string();
     }
     let gpu = info.gpu.gpu_ms.map_or("not measured".to_string(), |ms| format!("{ms:.1} ms"));
     let quality = match info.gpu.quality {

@@ -28,10 +28,16 @@ All notable changes are listed here. Format: Keep a Changelog.
 - The empty part of sliders and progress bars on light content is a little fainter, as in iOS 27 Settings.
 - The `reference` tool renders controls in their own colors, on white and colored pages too.
 - The checks of the development branch draw the pages of Glass Studio on macOS only, which brings them from 70 to about 25 minutes.
+- The preview pictures and clips show the glass, icons and controls of v0.5.1.
+- The frame budget allows 25 percent more time for all pages, 40 percent for a single page and 60 percent more captured pixels. The other counts stay at 15 percent.
 
 ### Fixed
 - Pressing glass that sits close to its neighbour in a container moves without a jump.
 - Glass that comes or goes in a container moves along with a page that scrolls and a layout that changes.
+- Menus, combo boxes, pickers and sheets follow `Theme::glass_tint` from the first frame as they open and close. On clear glass they started foggy and cleared at once at the end, on tinted glass the other way round.
+- `Material::lerp` mixes an even `Material::range_slope` as an even rise, so clear glass keeps its contrast while it turns into other glass.
+- The frame budget of Glass Studio counts the same redrawn pixels on every run. The frame line on its page keeps one text while it measures.
+- The frame budget in CI builds the commit before a push in a folder of its own, so two commits of the same version are compared as two builds.
 
 ## [0.5.0] - 2026-12-25
 

@@ -439,6 +439,13 @@ impl Material {
         let o = other;
         let l = |a: f32, b: f32| lerp(a, b, t);
         let l2 = |a: (f32, f32), b: (f32, f32)| (l(a.0, b.0), l(a.1, b.1));
+        // A slope of 0 stands for an even rise over the range, so that is
+        // what it mixes as.
+        let slope = |a: f32, a_range: (f32, f32), b: f32, b_range: (f32, f32)| match (a == 0.0, b == 0.0) {
+            (true, false) if t > 0.0 => l(a_range.1 - a_range.0, b),
+            (false, true) if t < 1.0 => l(a, b_range.1 - b_range.0),
+            _ => l(a, b),
+        };
         Material {
             refraction: l(self.refraction, o.refraction),
             depth: l(self.depth, o.depth),
@@ -456,7 +463,10 @@ impl Material {
             magnify: l(self.magnify, o.magnify),
             light_range: l2(self.light_range, o.light_range),
             dark_range: l2(self.dark_range, o.dark_range),
-            range_slope: l2(self.range_slope, o.range_slope),
+            range_slope: (
+                slope(self.range_slope.0, self.light_range, o.range_slope.0, o.light_range),
+                slope(self.range_slope.1, self.dark_range, o.range_slope.1, o.dark_range),
+            ),
             saturation: l(self.saturation, o.saturation),
             rim: l(self.rim, o.rim),
             rim_width: l(self.rim_width, o.rim_width),

@@ -57,9 +57,11 @@ jobs:
           path: captures
           retention-days: 14
       # Frame budget: the commit before this push and the push itself are
-      # timed twice each, in turn, on this runner. Fails when the push is more
-      # than 15 percent slower or does more work. The macOS runner draws on
+      # timed twice each, in turn, on this runner. Fails when the push is over
+      # the limits of examples/support/src/bench.rs. The macOS runner draws on
       # its GPU; lavapipe on Linux is too slow to time every page four times.
+      # The commit before has a build folder of its own: in a shared one cargo
+      # takes two commits with the same version for the same build.
       - name: Frame budget
         if: runner.os == 'macOS' && github.event.before != '0000000000000000000000000000000000000000'
         shell: bash
@@ -75,11 +77,10 @@ jobs:
               echo "::notice::The commit before this push has no frame budget of the $app to compare with."
               continue
             fi
-            cargo build --release --locked -p $app --manifest-path ../base/Cargo.toml --target-dir target
-            cp target/release/$app base-$app
+            cargo build --release --locked -p $app --manifest-path ../base/Cargo.toml --target-dir ../base-target
             cargo build --release --locked -p $app
             for i in 1 2; do
-              ./base-$app --bench bench/$app-base-$i.txt
+              ../base-target/release/$app --bench bench/$app-base-$i.txt
               target/release/$app --bench bench/$app-head-$i.txt
             done
             target/release/$app --compare bench/$app-base-1.txt,bench/$app-base-2.txt bench/$app-head-1.txt,bench/$app-head-2.txt || failed=1

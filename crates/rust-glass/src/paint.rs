@@ -6,7 +6,7 @@ use std::rc::Rc;
 use bytemuck::{Pod, Zeroable};
 
 use crate::color::Color;
-use crate::geometry::{Rect, Vec2, lerp, vec2};
+use crate::geometry::{Rect, Vec2, lerp, smoothstep, vec2};
 use crate::icon::Icon;
 use crate::material::{Corner, Glass, Material};
 use crate::text::{MAX_RASTER_PX, TextEngine, TextLayout};
@@ -969,15 +969,18 @@ impl Painter<'_> {
         let mut lo = lerp(m.light_range.0, m.dark_range.0, d);
         let mut hi = lerp(m.light_range.1, m.dark_range.1, d);
         let mut slope = lerp(m.range_slope.0, m.range_slope.1, d);
-        let (asked, gentle) = (slope, slope > 0.0 && slope < hi - lo);
+        // How close a gentle slope is to an even rise.
+        let (asked, gentle, close) = (slope, slope > 0.0 && slope < hi - lo, slope / (hi - lo).max(0.001));
         let mut even = 0.0;
         // The setting moves towards fully tinted, reduced transparency almost
         // to a solid surface.
-        if m.tint.is_none() || m.tint_follow > 0.5 {
+        let follows = if m.tint.is_none() { 1.0 } else { smoothstep(0.4, 0.6, m.tint_follow) };
+        if follows > 0.0 {
+            let frost = frost * follows;
             lo = lerp(lo, lerp(TINTED_LIGHT.0, TINTED_DARK.0, d), frost);
             hi = lerp(hi, lerp(TINTED_LIGHT.1, TINTED_DARK.1, d), frost);
             slope *= 1.0 - frost;
-            let solid = solid_ui * 0.9;
+            let solid = solid_ui * 0.9 * follows;
             lo = lerp(lo, lerp(0.97, 0.13, d), solid);
             hi = lerp(hi, lerp(1.0, 0.18, d), solid);
             slope *= 1.0 - solid;
@@ -986,15 +989,18 @@ impl Painter<'_> {
         }
         // 0 stands for an even rise. A steeper slope never falls below that.
         let range = hi - lo;
-        let slope = if gentle { lerp(asked, range, even) } else { slope.max(range) };
-        // Glass with a haze gets more or less of it, other glass more or less
-        // blur.
-        let (blur, haze) = if m.haze > 0.0 {
-            let haze = m.haze + HAZE_RANGE * (setting - preset) * m.glass_tint_response;
-            (m.blur, haze.min(m.haze.max(HAZE_MOST)).max(solid_ui).clamp(0.0, 1.0))
-        } else {
-            (m.blur * (1.0 + more_blur * 1.5) * (1.0 - 0.62 * clear) + 12.0 * solid_ui, 0.0)
+        let slope = match gentle {
+            true => lerp(lerp(asked, range, even), range, smoothstep(0.7, 1.0, close)),
+            false => slope.max(range),
         };
+        // Glass with the haze of the bars gets more or less of it, glass
+        // without one more or less blur. Glass between the two, as a button
+        // that turns into a menu, gets a share of both.
+        let hazy = (m.haze / Material::REGULAR.haze).clamp(0.0, 1.0);
+        let haze = m.haze + HAZE_RANGE * (setting - preset) * m.glass_tint_response * hazy;
+        let haze = haze.min(m.haze.max(HAZE_MOST)).max(solid_ui * hazy).clamp(0.0, 1.0);
+        let set = (1.0 + more_blur * 1.5) * (1.0 - 0.62 * clear);
+        let blur = m.blur * lerp(set, 1.0, hazy) + 12.0 * solid_ui * (1.0 - hazy);
         let shadow = (m.shadow * (1.0 + g.shadow_boost)).min(0.6);
         // The element covers its shadow as far as it can be seen, and the line
         // and fade around its outline.
@@ -1130,5 +1136,62 @@ mod tests {
         let m = &paint.data.masks[mask as usize - 1];
         assert_eq!(m.rect, [40.0, 60.0, 80.0, 80.0]);
         assert_eq!(m.radius, mask_radius.map(|r| r * 0.5));
+    }
+
+    /// A control that opens hands its glass over to a menu or a sheet.
+    #[test]
+    fn glass_turns_into_other_glass_without_a_jump_at_any_transparency() {
+        let mut well = Material::REGULAR;
+        (well.tint, well.tint_follow) = (Some(Color::RED), 0.4);
+        let mut text = TextEngine::new();
+        let mut looks = |m: Material, setting: f32, solid: bool, darkness: f32| {
+            let mut paint = Paint::default();
+            paint.begin(1.0);
+            (paint.glass_tint, paint.reduce_transparency) = (setting, solid);
+            let mut p = Painter {
+                paint: &mut paint,
+                text: &mut text,
+                layer: 0,
+                clip: Rect::EVERYTHING,
+                mask: 0,
+                opacity: 1.0,
+                hidden: false,
+                text_soft: 0.0,
+                text_squash: 1.0,
+            };
+            let r = Rect::from_min_size(vec2(0.0, 0.0), vec2(200.0, 200.0));
+            let mut g = Glass::new(r, Corner::Radius(22.0), m);
+            g.darkness = Some(darkness);
+            let g = p.glass_inst(&g).unwrap();
+            // Each on a scale where 1 is a clear difference.
+            [g.blur / 10.0, g.haze, g.face_lo, g.face_hi, g.face_slope, g.saturation]
+        };
+        for from in [Material::REGULAR, Material::CLEAR, well] {
+            for (setting, solid) in
+                [(0.0, false), (0.2, false), (0.35, false), (0.7, false), (1.0, false), (0.0, true)]
+            {
+                for darkness in [0.0, 1.0] {
+                    let steps: Vec<_> = (0..=100)
+                        .map(|i| {
+                            looks(from.lerp(&Material::THICK, i as f32 / 100.0), setting, solid, darkness)
+                        })
+                        .collect();
+                    for (i, w) in steps.windows(2).enumerate() {
+                        for (what, (a, b)) in w[0].iter().zip(&w[1]).enumerate() {
+                            assert!(
+                                (a - b).abs() < 0.06,
+                                "value {what} jumps from {a} to {b} after step {i}, setting {setting}, solid {solid}"
+                            );
+                        }
+                    }
+                    let most = steps[0][0].max(steps[100][0]);
+                    let blur = steps.iter().map(|s| s[0]).fold(0.0, f32::max);
+                    assert!(
+                        blur <= most * 1.1,
+                        "blur {blur} on the way, {most} at the ends, setting {setting}"
+                    );
+                }
+            }
+        }
     }
 }

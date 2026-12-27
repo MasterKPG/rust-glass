@@ -55,6 +55,9 @@ The desktop forms of macOS 27 and the components that are left. Each one is meas
 
 ## Done (recent)
 - [x] Version 0.5.1 set and its changes listed (2026-12-26)
+- [x] Higher limits of the frame budget, steady counts for Glass Studio, and a build folder of its own for the commit before a push (2026-12-27)
+- [x] Pictures and clips of the preview folder rendered again for v0.5.1 (2026-12-26)
+- [x] Menus and sheets that open with the transparency that is set (2026-12-26), pinned by `glass_turns_into_other_glass_without_a_jump_at_any_transparency`
 - [x] Checks of the development branch down from 70 to about 25 minutes (2026-12-26): Glass Studio is drawn on macOS only, its tests run on every system
 - [x] Glass that merges like liquid in motion and rests in its own shape (2026-12-25), pinned by the tests of `merge.rs`, `container.rs` and `tab_bar.rs`
 - [x] Glass that leaves a container flows into one neighbour and leaves the others alone (2026-12-26), pinned by `leaving_glass_joins_only_the_neighbour_it_flows_into`

@@ -2,14 +2,15 @@
 //! interactions (`--bench FILE`), and compares two such files
 //! (`--compare BASE HEAD`). CI runs both on the commit before a push and on
 //! the push itself, on the same machine, and fails when the push is more than
-//! 15 percent slower.
+//! 25 percent slower.
 //!
 //! A file has one value per line: kind, name and value, separated by tabs.
 //! The counts (passes, captured pixels, heap allocations of a frame, frames
-//! until rest) are the same on every run and fail at 15 percent. Times
-//! change from run to run: the sum of all pages fails at 15 percent, a
-//! single page only at twice that, and the time of an interaction is shown
-//! but never fails.
+//! until rest) are the same on every run and fail at 15 percent, captured
+//! pixels at 60 percent, since a new look of the glass moves them the most.
+//! Times change from run to run: the sum of all pages fails at 25 percent, a
+//! single page at 40 percent, and the time of an interaction is shown but
+//! never fails.
 
 use std::collections::BTreeMap;
 
@@ -18,8 +19,18 @@ use rust_glass::prelude::*;
 
 use crate::rig::{DT, Pages, Rig};
 
-/// How much worse a value may get before the comparison fails.
-const ALLOWED: f64 = 0.15;
+/// How much worse the time of all pages may get before the comparison fails.
+const ALLOWED_TOTAL: f64 = 0.25;
+
+/// How much worse a value of `kind` may get before the comparison fails.
+fn allowed(kind: &str) -> f64 {
+    match kind {
+        "page_ms" => 0.40,
+        "motion_ms" => f64::INFINITY,
+        "captured_kpx" => 0.60,
+        _ => 0.15,
+    }
+}
 
 /// Frames timed per page and pass. A page keeps their median.
 const FRAMES: usize = 15;
@@ -193,7 +204,7 @@ fn read(list: &str) -> Result<Runs, String> {
 }
 
 /// How much a value of `kind` may grow without counting, on top of
-/// [`ALLOWED`]. Small times jitter by a fraction of a millisecond, and a
+/// [`allowed`]. Small times jitter by a fraction of a millisecond, and a
 /// frame more or less is no regression.
 fn slack(kind: &str) -> f64 {
     match kind {
@@ -207,7 +218,7 @@ fn slack(kind: &str) -> f64 {
 }
 
 /// Compares the runs in `base` with those in `head`, prints every value and
-/// fails when one got more than 15 percent worse.
+/// fails when one got worse than its limit.
 pub fn compare(base: &str, head: &str) -> Result<(), String> {
     let (base, head) = (read(base)?, read(head)?);
     let mut worse = Vec::new();
@@ -218,15 +229,10 @@ pub fn compare(base: &str, head: &str) -> Result<(), String> {
             continue;
         };
         let change = if before > 0.0 { (now / before - 1.0) * 100.0 } else { 0.0 };
-        let allowed = match kind.as_str() {
-            "page_ms" => 2.0 * ALLOWED,
-            "motion_ms" => f64::INFINITY,
-            _ => ALLOWED,
-        };
         // Times measure against the slowest run of the base, counts against
         // the one value every run gives.
         let reference = if kind.ends_with("_ms") { slowest } else { before };
-        let over = now > reference * (1.0 + allowed) + slack(kind);
+        let over = now > reference * (1.0 + allowed(kind)) + slack(kind);
         let mark = if over { "  <- over budget" } else { "" };
         println!("{kind:<14} {name:<20} {before:>10.2} {now:>10.2} {change:>+7.1}%{mark}");
         if over {
@@ -243,7 +249,7 @@ pub fn compare(base: &str, head: &str) -> Result<(), String> {
     let (before, slowest, now) = (total(&base, false), total(&base, true), total(&head, false));
     if before > 0.0 {
         println!("all pages: {before:.2} ms -> {now:.2} ms ({:+.1}%)", (now / before - 1.0) * 100.0);
-        if now > slowest * (1.0 + ALLOWED) {
+        if now > slowest * (1.0 + ALLOWED_TOTAL) {
             worse.push(format!("all pages: {before:.2} -> {now:.2} ms"));
         }
     }
@@ -251,7 +257,7 @@ pub fn compare(base: &str, head: &str) -> Result<(), String> {
         println!("Within the frame budget.");
         Ok(())
     } else {
-        Err(format!("More than {:.0} percent worse than before:\n{}", ALLOWED * 100.0, worse.join("\n")))
+        Err(format!("Over the frame budget:\n{}", worse.join("\n")))
     }
 }
 

@@ -169,7 +169,7 @@ The showcase puts the components to work: pages of controls, lists and settings,
 cargo run --release -p showcase
 ```
 
-Pick a wallpaper in the sidebar, or drop an image on the window to use it. The flags below work for both apps. To render every page to PNG without a window and print timings, run `cargo run --release -p showcase -- --capture captures`. `--bench FILE` writes the frame budget of every page and of a set of interactions, and `--compare BASE HEAD` fails when HEAD is more than 15 percent worse than BASE.
+Pick a wallpaper in the sidebar, or drop an image on the window to use it. The flags below work for both apps. To render every page to PNG without a window and print timings, run `cargo run --release -p showcase -- --capture captures`. `--bench FILE` writes the frame budget of every page and of a set of interactions, and `--compare BASE HEAD` fails when HEAD is over the limits: 25 percent for the time of all pages, 40 percent for a single page, 60 percent for captured pixels and 15 percent for the other counts.
 
 ## Platforms
 
